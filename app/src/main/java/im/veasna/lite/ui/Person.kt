@@ -65,6 +65,11 @@ fun PersonScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onBlocked:
                     )
                     Text(p.safetyNumber, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyLarge)
                 }
+                val user = p.reputation?.username
+                if (!user.isNullOrBlank()) {
+                    SectionTitle("@@$user")
+                    NameCertBox(engine, rootHex, own = false, tick = tick)
+                }
                 val e = endorse?.getOrNull()
                 if (e != null) {
                     SectionTitle("Endorse")
