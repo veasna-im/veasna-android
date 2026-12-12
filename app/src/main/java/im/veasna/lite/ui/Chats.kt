@@ -62,6 +62,7 @@ import kotlinx.coroutines.launch
 fun preview(m: MessageView?): String = when {
     m == null -> ""
     m.deleted -> "Message deleted"
+    m.voice != null -> (if (m.outgoing) "You sent " else "") + "a voice message"
     m.file != null -> (if (m.outgoing) "You sent " else "") + "a file: " + m.file!!.fileName
     else -> (if (m.outgoing) "You: " else "") + m.text.replace('\n', ' ')
 }

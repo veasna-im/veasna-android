@@ -1,6 +1,8 @@
 package im.veasna.lite.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shortcut
 import androidx.compose.material3.AlertDialog
@@ -82,6 +85,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import im.veasna.core.ContactView
 import im.veasna.core.MessageView
@@ -111,6 +115,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: ()
     var forwarding by remember { mutableStateOf<MessageView?>(null) }
     var confirmDelete by remember { mutableStateOf<MessageView?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var recording by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val c = contact?.getOrNull()
     val list = messages?.getOrNull().orEmpty()
@@ -128,6 +133,10 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: ()
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch { attempt({ error = it }) { sendUri(engine, context, rootHex, uri); again++ } }
+    }
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) recording = true
+        else error = "To record voice messages, allow the microphone for Veasna Lite in your phone's settings."
     }
     var saving by remember { mutableStateOf<MessageView?>(null) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri: Uri? ->
@@ -168,7 +177,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: ()
             if (c?.state == "requested_in") RequestCard(engine, c) {}
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
                 items(list, key = { it.id }) { m ->
-                    Bubble(engine, m, list.firstOrNull { it.id == m.replyToId }, c) { menu = m }
+                    Bubble(engine, rootHex, m, list.firstOrNull { it.id == m.replyToId }, c, onChanged = { again++ }) { menu = m }
                 }
             }
             if (c?.state == "requested_out") {
@@ -199,7 +208,21 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: ()
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
+                if (recording) {
+                    RecordBar(
+                        onSend = { bytes, ms, levels ->
+                            recording = false
+                            scope.launch {
+                                attempt({ error = it }) {
+                                    engine.messenger.sendVoice(rootHex, bytes, "audio/mp4", ms.toULong(), levels)
+                                    again++
+                                }
+                            }
+                        },
+                        onCancel = { recording = false },
+                        onFailed = { recording = false; error = it },
+                    )
+                } else Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
                     IconButton(onClick = { pick.launch(arrayOf("*/*")) }, enabled = editing == null) {
                         Icon(Icons.Filled.AttachFile, contentDescription = "Send a file")
                     }
@@ -210,7 +233,14 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: ()
                         maxLines = 6,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(
+                    if (text.isBlank() && editing == null && c?.state == "approved") IconButton(
+                        onClick = {
+                            error = null
+                            replyTo = null
+                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) recording = true
+                            else askMic.launch(Manifest.permission.RECORD_AUDIO)
+                        },
+                    ) { Icon(Icons.Filled.Mic, contentDescription = "Record a voice message") } else IconButton(
                         onClick = {
                             val body = text
                             val edit = editing
@@ -322,7 +352,15 @@ fun StatusTick(m: MessageView) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(engine: Engine, m: MessageView, reply: MessageView?, c: ContactView?, onMenu: () -> Unit) {
+private fun Bubble(
+    engine: Engine,
+    rootHex: String,
+    m: MessageView,
+    reply: MessageView?,
+    c: ContactView?,
+    onChanged: () -> Unit,
+    onMenu: () -> Unit,
+) {
     val t = LocalTokens.current
     Row(
         Modifier.fillMaxWidth().padding(vertical = 3.dp),
@@ -347,6 +385,7 @@ private fun Bubble(engine: Engine, m: MessageView, reply: MessageView?, c: Conta
                 val f = m.file
                 when {
                     m.deleted -> Text("Message deleted", style = MaterialTheme.typography.bodyMedium, color = t.text2)
+                    m.voice != null -> VoiceBody(engine, rootHex, m, onPlayed = onChanged)
                     f != null -> FileBody(engine, m)
                     else -> Text(m.text, style = MaterialTheme.typography.bodyLarge)
                 }
