@@ -20,6 +20,7 @@ val relayListUrls: String =
 
 android {
     namespace = "im.veasna.lite"
+    ndkVersion = "29.0.14206865"
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
@@ -66,6 +67,16 @@ android {
         getByName("main") {
             kotlin.directories.add(File(rustOut, "kotlin").path)
             jniLibs.directories.add(File(rustOut, "jniLibs").path)
+        }
+    }
+
+    // One APK per phone type (smaller downloads), and one that fits all.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = true
         }
     }
 

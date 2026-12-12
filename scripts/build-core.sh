@@ -30,9 +30,18 @@ for a in $abis; do targets+=(-t "$a"); done
 flag=()
 [[ "$profile" == release ]] && flag=(--release)
 
-rm -rf "$out/jniLibs" "$out/kotlin"
-mkdir -p "$out/jniLibs" "$out/kotlin"
-(cd "$core" && cargo ndk "${targets[@]}" --platform 28 -o "$out/jniLibs" build -p veasna-ffi --lib "${flag[@]}")
+rm -rf "$out/jniLibs" "$out/kotlin" "$out/all"
+mkdir -p "$out/jniLibs" "$out/kotlin" "$out/all"
+# Small libraries: no debug info, one optimised unit. (Symbols stay: the bindings are read from
+# them. The Android build strips them from the APK.)
+export CARGO_PROFILE_RELEASE_STRIP=debuginfo CARGO_PROFILE_RELEASE_LTO=true CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+(cd "$core" && cargo ndk "${targets[@]}" --platform 28 -o "$out/all" build -p veasna-ffi --lib "${flag[@]}")
+# cargo-ndk copies every library it finds; the app needs only the engine.
+for a in $abis; do
+  mkdir -p "$out/jniLibs/$a"
+  cp "$out/all/$a/libveasna_ffi.so" "$out/jniLibs/$a/"
+done
+rm -rf "$out/all"
 
 lib=$(find "$out/jniLibs" -name libveasna_ffi.so | head -1)
 (cd "$core" && cargo run --quiet -p veasna-ffi --bin uniffi-bindgen -- generate \
