@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
@@ -78,6 +79,7 @@ fun ChatsScreen(
     onNewGroup: () -> Unit,
     onSettings: () -> Unit,
     onBackup: () -> Unit,
+    onDrop: () -> Unit,
 ) {
     val tick = changes(engine)
     val list by load(tick) { chatList(engine) }
@@ -96,6 +98,7 @@ fun ChatsScreen(
                         )
                     }
                     IconButton(onClick = onNewGroup) { Icon(Icons.Filled.GroupAdd, contentDescription = "New group") }
+                    IconButton(onClick = onDrop) { Icon(Icons.Filled.Devices, contentDescription = "Quick Drop: send files to devices nearby") }
                     IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
                 },
             )
