@@ -47,6 +47,8 @@ import im.veasna.lite.ui.ChatsScreen
 import im.veasna.lite.ui.CreateScreen
 import im.veasna.lite.ui.DevicesScreen
 import im.veasna.lite.ui.ErrorText
+import im.veasna.lite.ui.GroupScreen
+import im.veasna.lite.ui.chatList
 import im.veasna.lite.ui.LinkThisPhoneScreen
 import im.veasna.lite.ui.NetworkScreen
 import im.veasna.lite.ui.PersonScreen
@@ -181,13 +183,26 @@ private fun Nav(engine: Engine, open: Boolean, pending: androidx.compose.runtime
                 engine,
                 onOpen = { nav.navigate("chat/$it") },
                 onAdd = { nav.navigate("add") },
+                onNewGroup = { nav.navigate("group-new") },
                 onSettings = { nav.navigate("settings") },
                 onBackup = { nav.navigate("backup") },
             )
         }
         composable("chat/{hex}") { e ->
             val hex = e.arguments?.getString("hex") ?: ""
-            ChatScreen(engine, hex, onBack = { nav.popBackStack() }, onPerson = { nav.navigate("person/$hex") })
+            ChatScreen(engine, hex, onBack = { nav.popBackStack() }, onPerson = { group ->
+                nav.navigate(if (group) "group/$hex" else "person/$hex")
+            })
+        }
+        composable("group-new") {
+            GroupScreen(engine, null, onBack = { nav.popBackStack() }) { uid ->
+                nav.navigate("chat/$uid") { popUpTo("chats") }
+            }
+        }
+        composable("group/{hex}") { e ->
+            GroupScreen(engine, e.arguments?.getString("hex"), onBack = { nav.popBackStack() }) { uid ->
+                nav.navigate("chat/$uid") { popUpTo("chats") }
+            }
         }
         composable("person/{hex}") { e ->
             PersonScreen(engine, e.arguments?.getString("hex") ?: "", onBack = { nav.popBackStack() }) {
@@ -233,7 +248,10 @@ private val shared = mutableStateOf<Shared?>(null)
 private fun ShareScreen(engine: Engine, nav: NavHostController) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    val contacts by load(Unit) { engine.messenger.contacts().filter { it.state == "approved" } }
+    val contacts by load(Unit) {
+        val (all, groups) = chatList(engine)
+        all.filter { it.state == "approved" && groups[it.rootHex]?.left != true }
+    }
     var error by remember { mutableStateOf<String?>(null) }
     val what = shared.value
     Scaffold(topBar = { Bar("Send to", onBack = { nav.popBackStack() }) }) { pad ->
