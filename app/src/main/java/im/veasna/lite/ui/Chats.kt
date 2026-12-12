@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import im.veasna.core.ContactView
+import im.veasna.core.GroupView
 import im.veasna.core.MessageView
 import im.veasna.lite.data.Engine
 import kotlinx.coroutines.delay
@@ -73,11 +75,12 @@ fun ChatsScreen(
     engine: Engine,
     onOpen: (String) -> Unit,
     onAdd: () -> Unit,
+    onNewGroup: () -> Unit,
     onSettings: () -> Unit,
     onBackup: () -> Unit,
 ) {
     val tick = changes(engine)
-    val list by load(tick) { engine.messenger.contacts() }
+    val list by load(tick) { chatList(engine) }
     val status by load(tick) { engine.messenger.status() }
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -92,6 +95,7 @@ fun ChatsScreen(
                             contentDescription = if (searching) "Close search" else "Search messages",
                         )
                     }
+                    IconButton(onClick = onNewGroup) { Icon(Icons.Filled.GroupAdd, contentDescription = "New group") }
                     IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
                 },
             )
@@ -124,8 +128,7 @@ fun ChatsScreen(
                 SearchPane(engine, query, { query = it }, onOpen)
                 return@Column
             }
-            val contacts = list?.getOrNull()
-            if (contacts == null) return@Column
+            val (contacts, groups) = list?.getOrNull() ?: return@Column
             val visible = contacts.filter { it.state != "blocked" }
             if (visible.isEmpty()) {
                 Centered {
@@ -139,7 +142,7 @@ fun ChatsScreen(
             }
             LazyColumn(Modifier.fillMaxSize()) {
                 items(visible, key = { it.rootHex }) { c ->
-                    ChatRow(engine, c) { onOpen(c.rootHex) }
+                    ChatRow(engine, c, groups[c.rootHex]) { onOpen(c.rootHex) }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
@@ -148,10 +151,11 @@ fun ChatsScreen(
 }
 
 @Composable
-fun ChatRow(engine: Engine, c: ContactView, onClick: () -> Unit) {
-    val line = when (c.state) {
-        "requested_in" -> "Wants to chat with you"
-        "requested_out" -> "Waiting for them to accept"
+fun ChatRow(engine: Engine, c: ContactView, group: GroupView? = null, onClick: () -> Unit) {
+    val line = when {
+        group != null -> group.last?.let { "${senderName(group, it)}: ${preview(it).removePrefix("You: ")}" } ?: memberLine(group)
+        c.state == "requested_in" -> "Wants to chat with you"
+        c.state == "requested_out" -> "Waiting for them to accept"
         else -> preview(c.last)
     }
     val unread = c.unread.toInt()

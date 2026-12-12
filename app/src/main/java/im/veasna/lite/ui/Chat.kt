@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import im.veasna.core.ContactView
+import im.veasna.core.GroupView
 import im.veasna.core.MessageView
 import im.veasna.lite.Notifier
 import im.veasna.lite.data.Engine
@@ -100,13 +101,15 @@ private val QUICK = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: () -> Unit) {
+fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (group: Boolean) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val events = changes(engine) { it.contactHex == rootHex || it.kind == "refresh" }
     var again by remember { mutableIntStateOf(0) }
     val tick = events * 100000 + again
     val contact by load(tick) { engine.messenger.contacts().firstOrNull { it.rootHex == rootHex } }
+    val groupLoad by load(tick) { engine.messenger.groups().firstOrNull { it.uidHex == rootHex } }
+    val group = groupLoad?.getOrNull()
     val messages by load(tick) { engine.messenger.messages(rootHex, 500u) }
     var text by remember { mutableStateOf("") }
     var replyTo by remember { mutableStateOf<MessageView?>(null) }
@@ -117,7 +120,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: ()
     var error by remember { mutableStateOf<String?>(null) }
     var recording by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
-    val c = contact?.getOrNull()
+    val c = contact?.getOrNull() ?: group?.asChat()
     val list = messages?.getOrNull().orEmpty()
 
     DisposableEffect(rootHex) {
@@ -155,13 +158,18 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: ()
             TopAppBar(
                 title = {
                     Row(
-                        Modifier.clickable(onClick = onPerson).semantics { contentDescription = "${c?.name ?: ""}, open profile" },
+                        Modifier.clickable { onPerson(group != null) }.semantics {
+                            contentDescription = if (group != null) "${group.title}, ${memberLine(group)}, open group" else "${c?.name ?: ""}, open profile"
+                        },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (c != null) {
                             Avatar(engine, c.rootHex, c.name, c.avatar, 36.dp)
                             Spacer(Modifier.width(10.dp))
-                            NameWithCheck(c.name, c.badges, MaterialTheme.typography.titleMedium)
+                            if (group != null) Column {
+                                Text(group.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(memberLine(group), style = MaterialTheme.typography.bodySmall, color = LocalTokens.current.text2)
+                            } else NameWithCheck(c.name, c.badges, MaterialTheme.typography.titleMedium)
                         }
                     }
                 },
@@ -177,7 +185,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: ()
             if (c?.state == "requested_in") RequestCard(engine, c) {}
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
                 items(list, key = { it.id }) { m ->
-                    Bubble(engine, rootHex, m, list.firstOrNull { it.id == m.replyToId }, c, onChanged = { again++ }) { menu = m }
+                    Bubble(engine, rootHex, m, list.firstOrNull { it.id == m.replyToId }, group, onChanged = { again++ }) { menu = m }
                 }
             }
             if (c?.state == "requested_out") {
@@ -189,7 +197,14 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: ()
                 )
             }
             ErrorText(error?.let { it })
-            if (c?.state == "approved" || c?.state == "requested_out") {
+            if (group?.left == true) {
+                Text(
+                    "You left this group, so you can't write here.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LocalTokens.current.text2,
+                    modifier = Modifier.padding(16.dp),
+                )
+            } else if (c?.state == "approved" || c?.state == "requested_out") {
                 val above = editing ?: replyTo
                 if (above != null) {
                     Row(
@@ -301,7 +316,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: ()
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
             title = { Text("Delete this message?") },
-            text = { Text("It is deleted for you and for ${c?.name ?: "them"}.") },
+            text = { Text(if (group != null) "It is deleted for everyone in ${group.title}." else "It is deleted for you and for ${c?.name ?: "them"}.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = null
@@ -357,7 +372,7 @@ private fun Bubble(
     rootHex: String,
     m: MessageView,
     reply: MessageView?,
-    c: ContactView?,
+    group: GroupView?,
     onChanged: () -> Unit,
     onMenu: () -> Unit,
 ) {
@@ -372,6 +387,14 @@ private fun Bubble(
             modifier = Modifier.widthIn(max = 320.dp).combinedClickable(onClick = {}, onLongClick = onMenu, onLongClickLabel = "Message options"),
         ) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                if (group != null && !m.outgoing) {
+                    Text(
+                        senderName(group, m),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(bottom = 2.dp),
+                    )
+                }
                 if (reply != null) {
                     Text(
                         preview(reply).removePrefix("You: "),
@@ -487,7 +510,10 @@ private suspend fun shareFile(engine: Engine, context: android.content.Context, 
 @Composable
 private fun ForwardDialog(engine: Engine, m: MessageView, from: String, onDone: (String?) -> Unit) {
     val scope = rememberCoroutineScope()
-    val contacts by load(Unit) { engine.messenger.contacts().filter { it.state == "approved" } }
+    val contacts by load(Unit) {
+        val (all, groups) = chatList(engine)
+        all.filter { it.state == "approved" && groups[it.rootHex]?.left != true }
+    }
     val picked = remember { mutableStateListOf<String>() }
     AlertDialog(
         onDismissRequest = { onDone(null) },
