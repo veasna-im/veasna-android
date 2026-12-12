@@ -64,6 +64,10 @@ fun PersonScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onBlocked:
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(p.safetyNumber, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyLarge)
+                    pqLine(p.pqStatus, p.name)?.let { (title, text) ->
+                        Text(title, style = MaterialTheme.typography.titleSmall)
+                        Text(text, style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
                 val user = p.reputation?.username
                 if (!user.isNullOrBlank()) {
@@ -157,4 +161,15 @@ fun ProfileTop(engine: Engine, p: PersonView) {
     }
     SectionTitle("Fingerprint")
     Text(p.fingerprint, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyLarge)
+}
+
+/** Plain words for how well a contact's devices take quantum-safe key wraps (PROTOCOL §2.4). */
+internal fun pqLine(status: String, name: String): Pair<String, String>? {
+    val who = name.ifBlank { "this person" }
+    return when (status) {
+        "safe" -> "🛡️ Quantum-safe" to "Your messages with $who use keys that stay safe even against future quantum computers."
+        "partial" -> "🛡️ Partly quantum-safe" to "Some of $who's devices use quantum-safe keys. The others need the latest app."
+        "none" -> "Not quantum-safe yet" to "Your messages are encrypted. For quantum-safe keys too, $who needs the latest app."
+        else -> null
+    }
 }
