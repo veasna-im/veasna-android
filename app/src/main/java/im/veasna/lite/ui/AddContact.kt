@@ -22,7 +22,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -54,10 +54,10 @@ import kotlinx.coroutines.withContext
 @Composable
 fun AddContactScreen(engine: Engine, startLink: String?, onBack: () -> Unit, onAdded: (String) -> Unit) {
     var tab by remember { mutableIntStateOf(if (startLink != null) 1 else 0) }
-    val tabs = listOf("My code", "Scan or paste", "8 digits")
+    val tabs = listOf("My code", "Scan or paste", "8 digits", "Directory")
     Scaffold(topBar = { Bar("Add contact", onBack) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
-            PrimaryTabRow(selectedTabIndex = tab) {
+            PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
                 tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
             }
             Column(
@@ -68,7 +68,8 @@ fun AddContactScreen(engine: Engine, startLink: String?, onBack: () -> Unit, onA
                     when (tab) {
                         0 -> MyCode(engine, onAdded)
                         1 -> ScanOrPaste(engine, startLink, onAdded)
-                        else -> PairCode(engine, onAdded)
+                        2 -> PairCode(engine, onAdded)
+                        else -> DirectorySearch(engine, onAdded)
                     }
                 }
             }

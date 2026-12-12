@@ -173,8 +173,13 @@ fun SettingsScreen(
                 Button(enabled = wanted.isNotBlank() && problem.isEmpty(), onClick = {
                     scope.launch { attempt({ error = it }) { engine.messenger.pickName(wanted); wanted = ""; again++ } }
                 }) { Text("Use this name") }
+            } else if (s.name != null) {
+                SectionTitle("Your @@name")
+                Text("Your @@name is @@${s.name}.", style = MaterialTheme.typography.bodyMedium)
             }
+            if (s.name != null) NameCertBox(engine, "", own = true, tick = again)
         }
+        if (p != null) DirectorySettings(engine, hasPicture = p.avatar != null)
         ErrorText(error)
         SectionTitle("Notifications")
         Toggle("Notify me of new messages", null, settings.notify) {

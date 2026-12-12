@@ -17,7 +17,7 @@ class VeasnaApp : Application() {
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 engine.foreground = true
-                engine.launch { engine.messenger.wake() }
+                engine.launch { engine.messenger.wake(); engine.updateLeaseRank() }
             }
 
             override fun onStop(owner: LifecycleOwner) {

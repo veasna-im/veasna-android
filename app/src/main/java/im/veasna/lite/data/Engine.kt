@@ -1,6 +1,9 @@
 package im.veasna.lite.data
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.BatteryManager
 import android.os.Build
 import im.veasna.core.AppStatus
 import im.veasna.core.Listener
@@ -73,7 +76,21 @@ class Engine(private val context: Context) {
                 }
             }
         }
-        return refreshStatus()
+        return refreshStatus().also { if (it.open) updateLeaseRank() }
+    }
+
+    /**
+     * The phone's rank for the account's reputation tasks (PROTOCOL §2.7.5): 3 on Wi-Fi and
+     * charging, else 4, so a computer or a charging phone does them first.
+     */
+    suspend fun updateLeaseRank() {
+        val battery = context.getSystemService(BatteryManager::class.java)
+        val net = context.getSystemService(ConnectivityManager::class.java)
+        val caps = net?.getNetworkCapabilities(net.activeNetwork)
+        val wifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true ||
+            caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
+        val rank: UByte = if (battery?.isCharging == true && wifi) 3u else 4u
+        runCatching { messenger.setLeaseRank(rank) }
     }
 
     fun launch(block: suspend CoroutineScope.() -> Unit) = scope.launch(block = block)
