@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Veasna mark (brand/mark.svg) on a 108 dp adaptive-icon canvas. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <group android:scaleX="0.62" android:scaleY="0.62" android:pivotX="512" android:pivotY="512">
+        <path
+            android:pathData="M286,372 L512,760 L738,372"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="112"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M620,258 m-74,0 a74,74 0 1,0 148,0 a74,74 0 1,0 -148,0" />
+    </group>
+</vector>
