@@ -19,7 +19,10 @@ if [[ -z "$core" ]]; then
   rev=$(tr -d '[:space:]' < core.rev)
   core=${VEASNA_BUILD_DIR:-$root/build}/veasna-core
   if [[ ! -d "$core/.git" ]]; then
-    git clone --quiet https://github.com/veasna-im/veasna-core.git "$core"
+    # The folder may already hold a restored build cache (target/), so no `git clone`.
+    mkdir -p "$core"
+    git -C "$core" init --quiet
+    git -C "$core" remote add origin https://github.com/veasna-im/veasna-core.git
   fi
   git -C "$core" fetch --quiet origin "$rev"
   git -C "$core" checkout --quiet --detach FETCH_HEAD
