@@ -1,0 +1,482 @@
+package im.veasna.lite.ui
+
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Reply
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shortcut
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import im.veasna.core.ContactView
+import im.veasna.core.MessageView
+import im.veasna.lite.Notifier
+import im.veasna.lite.data.Engine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+private val QUICK = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val events = changes(engine) { it.contactHex == rootHex || it.kind == "refresh" }
+    var again by remember { mutableIntStateOf(0) }
+    val tick = events * 100000 + again
+    val contact by load(tick) { engine.messenger.contacts().firstOrNull { it.rootHex == rootHex } }
+    val messages by load(tick) { engine.messenger.messages(rootHex, 500u) }
+    var text by remember { mutableStateOf("") }
+    var replyTo by remember { mutableStateOf<MessageView?>(null) }
+    var editing by remember { mutableStateOf<MessageView?>(null) }
+    var menu by remember { mutableStateOf<MessageView?>(null) }
+    var forwarding by remember { mutableStateOf<MessageView?>(null) }
+    var confirmDelete by remember { mutableStateOf<MessageView?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
+    val c = contact?.getOrNull()
+    val list = messages?.getOrNull().orEmpty()
+
+    DisposableEffect(rootHex) {
+        engine.openChat = rootHex
+        Notifier.clear(context, rootHex)
+        onDispose { if (engine.openChat == rootHex) engine.openChat = null }
+    }
+    // Read while on screen: the contact sees ✓✓ (PROTOCOL §4.5).
+    LaunchedEffect(list.size, list.lastOrNull()?.id) {
+        if (list.isNotEmpty()) listState.scrollToItem(list.size - 1)
+        if (engine.foreground && c?.state == "approved") runCatching { engine.messenger.markRead(rootHex) }
+    }
+
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) scope.launch { attempt({ error = it }) { sendUri(engine, context, rootHex, uri); again++ } }
+    }
+    var saving by remember { mutableStateOf<MessageView?>(null) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri: Uri? ->
+        val m = saving
+        if (uri != null && m != null) scope.launch {
+            attempt({ error = it }) {
+                val bytes = engine.messenger.fileBytes(m.id)
+                withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } }
+            }
+        }
+        saving = null
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(
+                        Modifier.clickable(onClick = onPerson).semantics { contentDescription = "${c?.name ?: ""}, open profile" },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (c != null) {
+                            Avatar(engine, c.rootHex, c.name, c.avatar, 36.dp)
+                            Spacer(Modifier.width(10.dp))
+                            NameWithCheck(c.name, c.badges, MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+            )
+        },
+    ) { pad ->
+        Column(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).imePadding()) {
+            if (c?.state == "requested_in") RequestCard(engine, c) {}
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
+                items(list, key = { it.id }) { m ->
+                    Bubble(engine, m, list.firstOrNull { it.id == m.replyToId }, c) { menu = m }
+                }
+            }
+            if (c?.state == "requested_out") {
+                Text(
+                    "${c.name} hasn't accepted yet. Your messages go out once they do.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LocalTokens.current.text2,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            ErrorText(error?.let { it })
+            if (c?.state == "approved" || c?.state == "requested_out") {
+                val above = editing ?: replyTo
+                if (above != null) {
+                    Row(
+                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(start = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            (if (editing != null) "Editing: " else "Replying to: ") + preview(above).removePrefix("You: "),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = { if (editing != null) text = ""; editing = null; replyTo = null }) {
+                            Icon(Icons.Filled.Close, contentDescription = if (editing != null) "Stop editing" else "Don't reply")
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
+                    IconButton(onClick = { pick.launch(arrayOf("*/*")) }, enabled = editing == null) {
+                        Icon(Icons.Filled.AttachFile, contentDescription = "Send a file")
+                    }
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        placeholder = { Text("Message") },
+                        maxLines = 6,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = {
+                            val body = text
+                            val edit = editing
+                            val reply = replyTo
+                            text = ""
+                            editing = null
+                            replyTo = null
+                            scope.launch {
+                                attempt({ error = it; if (it != null) text = body }) {
+                                    if (edit != null) {
+                                        engine.messenger.editText(rootHex, edit.envId, body)
+                                        again++
+                                    } else {
+                                        engine.messenger.sendText(rootHex, body, reply?.id)
+                                        again++
+                                    }
+                                }
+                            }
+                        },
+                        enabled = text.isNotBlank(),
+                    ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = if (editing != null) "Save the change" else "Send") }
+                }
+            }
+        }
+    }
+
+    val m = menu
+    if (m != null) {
+        ModalBottomSheet(onDismissRequest = { menu = null }) {
+            Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                QUICK.forEach { e ->
+                    TextButton(onClick = {
+                        menu = null
+                        scope.launch { attempt({ error = it }) { engine.messenger.react(rootHex, m.envId, e); again++ } }
+                    }, modifier = Modifier.semantics { contentDescription = "React with $e" }) { Text(e, style = MaterialTheme.typography.headlineSmall) }
+                }
+            }
+            val clipboard = LocalClipboardManager.current
+            if (!m.deleted) {
+                SheetItem(Icons.AutoMirrored.Filled.Reply, "Reply") { menu = null; replyTo = m; editing = null }
+                if (m.file == null) SheetItem(Icons.Filled.ContentCopy, "Copy text") { menu = null; clipboard.setText(AnnotatedString(m.text)) }
+                SheetItem(Icons.Filled.Shortcut, "Forward") { menu = null; forwarding = m }
+                val f = m.file
+                if (f != null && f.available) {
+                    SheetItem(Icons.Filled.Download, "Save to…") { menu = null; saving = m; save.launch(f.fileName) }
+                    SheetItem(Icons.Filled.Share, "Open or share") {
+                        menu = null
+                        scope.launch { attempt({ error = it }) { shareFile(engine, context, m) } }
+                    }
+                }
+                if (m.outgoing && m.file == null) SheetItem(Icons.Filled.Edit, "Edit") { menu = null; editing = m; replyTo = null; text = m.text }
+                if (m.outgoing) SheetItem(Icons.Filled.Delete, "Delete for everyone") { menu = null; confirmDelete = m }
+            }
+            Spacer(Modifier.size(24.dp))
+        }
+    }
+    confirmDelete?.let { d ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("Delete this message?") },
+            text = { Text("It is deleted for you and for ${c?.name ?: "them"}.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = null
+                    scope.launch { attempt({ error = it }) { engine.messenger.deleteMessage(rootHex, d.envId); again++ } }
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
+        )
+    }
+    forwarding?.let { f -> ForwardDialog(engine, f, rootHex) { forwarding = null; error = it } }
+}
+
+@Composable
+private fun SheetItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(label) },
+        leadingContent = { Icon(icon, contentDescription = null) },
+        modifier = Modifier.clickable(onClick = onClick),
+    )
+}
+
+/** One check = sent, a check on a line = delivered, two checks = read (as on the desktop). */
+@Composable
+fun StatusTick(m: MessageView) {
+    val state = if (m.read) "Read" else if (m.delivered) "Delivered" else "Sent"
+    val color = if (m.read) MaterialTheme.colorScheme.primary else LocalTokens.current.text2
+    Canvas(Modifier.size(width = 18.dp, height = 12.dp).semantics { contentDescription = state }) {
+        val sx = size.width / 18f
+        val sy = size.height / 12f
+        fun path(vararg p: Pair<Float, Float>) = Path().apply {
+            moveTo(p[0].first * sx, p[0].second * sy)
+            p.drop(1).forEach { lineTo(it.first * sx, it.second * sy) }
+        }
+        val stroke = Stroke(width = 1.5f * sx, cap = StrokeCap.Round)
+        when (state) {
+            "Sent" -> drawPath(path(5.75f to 6.5f, 9f to 9.75f, 15.25f to 2.25f), color, style = stroke)
+            "Delivered" -> {
+                drawPath(path(5.75f to 5.5f, 9f to 8.75f, 15.25f to 1.25f), color, style = stroke)
+                drawPath(path(4f to 11f, 16f to 11f), color, style = Stroke(width = 1.2f * sx, cap = StrokeCap.Round))
+            }
+            else -> {
+                drawPath(path(1.5f to 6.5f, 4.75f to 9.75f, 11f to 2.25f), color, style = stroke)
+                drawPath(path(8f to 8.75f, 9f to 9.75f, 15.25f to 2.25f), color, style = stroke)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Bubble(engine: Engine, m: MessageView, reply: MessageView?, c: ContactView?, onMenu: () -> Unit) {
+    val t = LocalTokens.current
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        horizontalArrangement = if (m.outgoing) Arrangement.End else Arrangement.Start,
+    ) {
+        Surface(
+            color = if (m.outgoing) t.bubbleOut else t.bubbleIn,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.widthIn(max = 320.dp).combinedClickable(onClick = {}, onLongClick = onMenu, onLongClickLabel = "Message options"),
+        ) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                if (reply != null) {
+                    Text(
+                        preview(reply).removePrefix("You: "),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = t.text2,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                }
+                val f = m.file
+                when {
+                    m.deleted -> Text("Message deleted", style = MaterialTheme.typography.bodyMedium, color = t.text2)
+                    f != null -> FileBody(engine, m)
+                    else -> Text(m.text, style = MaterialTheme.typography.bodyLarge)
+                }
+                if (m.reactions.isNotEmpty()) {
+                    Text(
+                        m.reactions.groupBy { it.emoji }.entries.joinToString("  ") { (e, l) -> if (l.size > 1) "$e ${l.size}" else e },
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                    if (m.edited && !m.deleted) Text("edited · ", style = MaterialTheme.typography.labelSmall, color = t.text2)
+                    Text(timeOf(m.hlcMs), style = MaterialTheme.typography.labelSmall, color = t.text2)
+                    if (m.outgoing && !m.deleted) {
+                        Spacer(Modifier.width(4.dp))
+                        StatusTick(m)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val SHOWN = setOf("image/jpeg", "image/png", "image/gif", "image/webp")
+
+@Composable
+private fun FileBody(engine: Engine, m: MessageView) {
+    val f = m.file ?: return
+    val picture = f.available && f.mimeType in SHOWN && f.size <= 8uL * 1024uL * 1024uL
+    if (picture) {
+        val bytes by load(m.id, f.available) { engine.messenger.fileBytes(m.id) }
+        val bmp = remember(bytes) {
+            bytes?.getOrNull()?.let { b ->
+                val opts = BitmapFactory.Options().apply { inSampleSize = 1 }
+                BitmapFactory.decodeByteArray(b, 0, b.size, opts)
+            }
+        }
+        if (bmp != null) {
+            Image(
+                bmp.asImageBitmap(),
+                contentDescription = "Picture: ${f.fileName}",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 320.dp),
+            )
+            return
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.InsertDriveFile, contentDescription = null, modifier = Modifier.size(32.dp))
+        Spacer(Modifier.width(8.dp))
+        Column {
+            Text(f.fileName, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                sizeOf(f.size) + when {
+                    f.multiPart -> " · Veasna Lite can't open files sent in parts yet"
+                    !f.available -> " · Arriving…"
+                    else -> ""
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalTokens.current.text2,
+            )
+        }
+    }
+}
+
+/** Reads a picked file and sends it. */
+private suspend fun sendUri(engine: Engine, context: android.content.Context, rootHex: String, uri: Uri) {
+    val cr = context.contentResolver
+    var name = "file"
+    var size = -1L
+    cr.query(uri, null, null, null, null)?.use { cur ->
+        if (cur.moveToFirst()) {
+            val n = cur.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            val s = cur.getColumnIndex(OpenableColumns.SIZE)
+            if (n >= 0) name = cur.getString(n) ?: name
+            if (s >= 0 && !cur.isNull(s)) size = cur.getLong(s)
+        }
+    }
+    if (size > 64L * 1024 * 1024) throw IllegalStateException("That file is bigger than 64 MB, the most Veasna Lite can send.")
+    val bytes = withContext(Dispatchers.IO) { cr.openInputStream(uri)?.use { it.readBytes() } }
+        ?: throw IllegalStateException("That file can't be read.")
+    engine.messenger.sendFile(rootHex, bytes, name, cr.getType(uri) ?: "")
+}
+
+/** Opens a received file in another app, through a short-lived copy only that app may read. */
+private suspend fun shareFile(engine: Engine, context: android.content.Context, m: MessageView) {
+    val f = m.file ?: return
+    val bytes = engine.messenger.fileBytes(m.id)
+    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+    dir.listFiles()?.forEach { it.delete() }
+    val safe = f.fileName.replace(Regex("[/\\\\:]"), "_").ifBlank { "file" }
+    val out = File(dir, safe)
+    withContext(Dispatchers.IO) { out.writeBytes(bytes) }
+    val uri = FileProvider.getUriForFile(context, context.packageName + ".files", out)
+    val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, f.mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    context.startActivity(Intent.createChooser(view, f.fileName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+@Composable
+private fun ForwardDialog(engine: Engine, m: MessageView, from: String, onDone: (String?) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val contacts by load(Unit) { engine.messenger.contacts().filter { it.state == "approved" } }
+    val picked = remember { mutableStateListOf<String>() }
+    AlertDialog(
+        onDismissRequest = { onDone(null) },
+        title = { Text("Forward to") },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                items(contacts?.getOrNull().orEmpty(), key = { it.rootHex }) { c ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { if (c.rootHex in picked) picked.remove(c.rootHex) else picked.add(c.rootHex) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = c.rootHex in picked, onCheckedChange = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(c.name)
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = picked.isNotEmpty(), onClick = {
+                scope.launch {
+                    var err: String? = null
+                    attempt({ err = it }) { engine.messenger.forward(m.id, picked.toList()) }
+                    onDone(err)
+                }
+            }) { Text("Send") }
+        },
+        dismissButton = { TextButton(onClick = { onDone(null) }) { Text("Cancel") } },
+    )
+}
