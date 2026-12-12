@@ -68,11 +68,25 @@ object Notifier {
                 val who = event.name.ifBlank { "Someone" }
                 post(context, event.contactHex, "Contact request", "$who wants to chat with you.")
             }
+            "drop_offer" -> {
+                if (engine.foreground) return
+                val from = event.name.ifBlank { "A contact's device" }
+                post(context, DROP_TAG, "Files for you", "$from wants to send you files. Open Veasna Lite within a minute to take them.", openDropIntent(context))
+            }
         }
     }
 
+    private const val DROP_TAG = "quick-drop"
+
+    private fun openDropIntent(context: Context): PendingIntent {
+        val i = Intent(context, MainActivity::class.java)
+            .setAction(MainActivity.OPEN_DROP)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        return PendingIntent.getActivity(context, DROP_TAG.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
     @Suppress("MissingPermission")
-    private fun post(context: Context, contactHex: String, title: String, body: String) {
+    private fun post(context: Context, contactHex: String, title: String, body: String, open: PendingIntent? = null) {
         if (!allowed(context)) return
         val n = NotificationCompat.Builder(context, MESSAGES)
             .setSmallIcon(R.drawable.ic_notify)
@@ -81,9 +95,13 @@ object Notifier {
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setContentIntent(openChatIntent(context, contactHex))
+            .setContentIntent(open ?: openChatIntent(context, contactHex))
             .build()
         NotificationManagerCompat.from(context).notify(contactHex.hashCode(), n)
+    }
+
+    fun clearDrop(context: Context) {
+        NotificationManagerCompat.from(context).cancel(DROP_TAG.hashCode())
     }
 
     fun clear(context: Context, contactHex: String) {

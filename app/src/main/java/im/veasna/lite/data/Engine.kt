@@ -19,8 +19,10 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The one engine of the app (veasna-core's `Messenger`), and the events it sends. The UI reads
@@ -52,13 +54,45 @@ class Engine(private val context: Context) {
     /** The app is on screen. */
     @Volatile var foreground = false
 
+    /** Quick Drop: bytes moved so far, per drop that is running. */
+    val dropProgress = MutableStateFlow<Map<String, Long>>(emptyMap())
+
+    /** Quick Drop: contacts' drops waiting for an answer, oldest first. */
+    val dropOffers = MutableStateFlow<List<String>>(emptyList())
+
+    /** Quick Drop: the names moved to Downloads, per drop taken. */
+    val dropPublished = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+
+    /** Quick Drop: the cache copies of each drop being sent, removed when it ends. */
+    val dropStaged = ConcurrentHashMap<String, File>()
+
     init {
+        Drops.clearOutbox(context)
         messenger.setListener(object : Listener {
             override fun onEvent(event: UiEvent) {
+                onDrop(event)
                 _events.tryEmit(event)
                 Notifier.onEvent(context, this@Engine, event)
             }
         })
+    }
+
+    private fun onDrop(event: UiEvent) {
+        when (event.kind) {
+            "drop_progress" -> dropProgress.update { it + (event.note to event.id) }
+            "drop_offer" -> dropOffers.update { it + event.note }
+            "drop_done" -> {
+                val id = event.note
+                dropOffers.update { it - id }
+                dropProgress.update { it - id }
+                dropStaged.remove(id)?.deleteRecursively()
+                launch {
+                    val d = messenger.drops().find { it.id == id } ?: return@launch
+                    val names = runCatching { Drops.publish(context, d) }.getOrDefault(emptyList())
+                    if (names.isNotEmpty()) dropPublished.update { it + (id to names) }
+                }
+            }
+        }
     }
 
     suspend fun refreshStatus(): AppStatus = messenger.status().also { _status.value = it }

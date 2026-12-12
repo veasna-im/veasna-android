@@ -46,6 +46,8 @@ import im.veasna.lite.ui.ChatScreen
 import im.veasna.lite.ui.ChatsScreen
 import im.veasna.lite.ui.CreateScreen
 import im.veasna.lite.ui.DevicesScreen
+import im.veasna.lite.ui.DropOfferDialog
+import im.veasna.lite.ui.QuickDropScreen
 import im.veasna.lite.ui.ErrorText
 import im.veasna.lite.ui.GroupScreen
 import im.veasna.lite.ui.chatList
@@ -84,6 +86,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val OPEN_CHAT = "im.veasna.lite.OPEN_CHAT"
+        const val OPEN_DROP = "im.veasna.lite.OPEN_DROP"
         const val CONTACT = "contact"
     }
 }
@@ -137,6 +140,7 @@ private fun Nav(engine: Engine, open: Boolean, pending: androidx.compose.runtime
         pending.value = null
         when {
             intent.action == MainActivity.OPEN_CHAT -> intent.getStringExtra(MainActivity.CONTACT)?.let { nav.navigate("chat/$it") }
+            intent.action == MainActivity.OPEN_DROP -> nav.navigate("drop")
             intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "veasna" -> {
                 val link = intent.data.toString()
                 if (link.startsWith("veasna://link/")) nav.navigate("devices") else nav.navigate("add?link=" + Uri.encode(link))
@@ -186,8 +190,10 @@ private fun Nav(engine: Engine, open: Boolean, pending: androidx.compose.runtime
                 onNewGroup = { nav.navigate("group-new") },
                 onSettings = { nav.navigate("settings") },
                 onBackup = { nav.navigate("backup") },
+                onDrop = { nav.navigate("drop") },
             )
         }
+        composable("drop") { QuickDropScreen(engine, onBack = { nav.popBackStack() }) }
         composable("chat/{hex}") { e ->
             val hex = e.arguments?.getString("hex") ?: ""
             ChatScreen(engine, hex, onBack = { nav.popBackStack() }, onPerson = { group ->
@@ -237,6 +243,7 @@ private fun Nav(engine: Engine, open: Boolean, pending: androidx.compose.runtime
         composable("network") { NetworkScreen(engine, onBack = { nav.popBackStack() }) }
         composable("share") { ShareScreen(engine, nav) }
     }
+    if (open) DropOfferDialog(engine)
 }
 
 private data class Shared(val uri: Uri?, val text: String?)
