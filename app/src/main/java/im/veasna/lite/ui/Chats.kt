@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -80,6 +81,7 @@ fun ChatsScreen(
     onSettings: () -> Unit,
     onBackup: () -> Unit,
     onDrop: () -> Unit,
+    onNearby: () -> Unit,
 ) {
     val tick = changes(engine)
     val list by load(tick) { chatList(engine) }
@@ -98,6 +100,7 @@ fun ChatsScreen(
                         )
                     }
                     IconButton(onClick = onNewGroup) { Icon(Icons.Filled.GroupAdd, contentDescription = "New group") }
+                    IconButton(onClick = onNearby) { Icon(Icons.Filled.WifiTethering, contentDescription = "Nearby: chat with people on this Wi-Fi") }
                     IconButton(onClick = onDrop) { Icon(Icons.Filled.Devices, contentDescription = "Quick Drop: send files to your other devices") }
                     IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
                 },

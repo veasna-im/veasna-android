@@ -47,6 +47,8 @@ import im.veasna.lite.ui.ChatsScreen
 import im.veasna.lite.ui.CreateScreen
 import im.veasna.lite.ui.DevicesScreen
 import im.veasna.lite.ui.QuickDropScreen
+import im.veasna.lite.ui.NearbyScreen
+import im.veasna.lite.ui.NearbyChatScreen
 import im.veasna.lite.ui.ErrorText
 import im.veasna.lite.ui.GroupScreen
 import im.veasna.lite.ui.chatList
@@ -190,9 +192,14 @@ private fun Nav(engine: Engine, open: Boolean, pending: androidx.compose.runtime
                 onSettings = { nav.navigate("settings") },
                 onBackup = { nav.navigate("backup") },
                 onDrop = { nav.navigate("drop") },
+                onNearby = { nav.navigate("nearby") },
             )
         }
         composable("drop") { QuickDropScreen(engine, onBack = { nav.popBackStack() }) }
+        composable("nearby") { NearbyScreen(engine, onBack = { nav.popBackStack() }, onChat = { nav.navigate("nearby/$it") }) }
+        composable("nearby/{key}") { e ->
+            NearbyChatScreen(engine, e.arguments?.getString("key").orEmpty(), onBack = { nav.popBackStack() })
+        }
         composable("chat/{hex}") { e ->
             val hex = e.arguments?.getString("hex") ?: ""
             ChatScreen(engine, hex, onBack = { nav.popBackStack() }, onPerson = { group ->
