@@ -53,6 +53,8 @@ import im.veasna.lite.ui.ChatScreen
 import im.veasna.lite.ui.ChatsScreen
 import im.veasna.lite.ui.CreateScreen
 import im.veasna.lite.ui.DevicesScreen
+import im.veasna.lite.ui.RelayScreen
+import im.veasna.lite.ui.RelaysScreen
 import im.veasna.lite.ui.QuickDropScreen
 import im.veasna.lite.ui.NearbyScreen
 import im.veasna.lite.ui.NearbyChatScreen
@@ -151,7 +153,11 @@ private fun Nav(engine: Engine, open: Boolean, pending: androidx.compose.runtime
             intent.action == MainActivity.OPEN_DROP -> nav.navigate("drop")
             intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "veasna" -> {
                 val link = intent.data.toString()
-                if (link.startsWith("veasna://link/")) nav.navigate("devices") else nav.navigate("add?link=" + Uri.encode(link))
+                when {
+                    link.startsWith("veasna://link/") -> nav.navigate("devices")
+                    link.startsWith("veasna://relay-admin") -> nav.navigate("relays?link=" + Uri.encode(link))
+                    else -> nav.navigate("add?link=" + Uri.encode(link))
+                }
             }
             intent.action == Intent.ACTION_SEND -> {
                 @Suppress("DEPRECATION")
@@ -250,7 +256,22 @@ private fun Nav(engine: Engine, open: Boolean, pending: androidx.compose.runtime
                 onDevices = { nav.navigate("devices") },
                 onBlocked = { nav.navigate("blocked") },
                 onNetwork = { nav.navigate("network") },
+                onRelays = { nav.navigate("relays") },
             )
+        }
+        composable(
+            "relays?link={link}",
+            arguments = listOf(androidx.navigation.navArgument("link") { type = androidx.navigation.NavType.StringType; nullable = true; defaultValue = null }),
+        ) { e ->
+            RelaysScreen(engine, e.arguments?.getString("link"), onBack = { nav.popBackStack() }) { url ->
+                nav.navigate("relay?url=" + Uri.encode(url))
+            }
+        }
+        composable(
+            "relay?url={url}",
+            arguments = listOf(androidx.navigation.navArgument("url") { type = androidx.navigation.NavType.StringType; nullable = true; defaultValue = null }),
+        ) { e ->
+            RelayScreen(engine, e.arguments?.getString("url").orEmpty(), onBack = { nav.popBackStack() })
         }
         composable("backup") {
             val w by load(Unit) { engine.messenger.accountWords() }
