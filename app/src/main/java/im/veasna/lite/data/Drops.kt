@@ -17,7 +17,7 @@ import java.util.UUID
  * Files for Quick Drop (PROTOCOL §6.5) between Android's storage and the engine, which works with
  * plain paths: picked files and folders are copied into the app's cache before sending, and files
  * taken from another device are moved to Downloads › Veasna Quick Drop, where other apps see them.
- * No protocol logic here.
+ * No protocol logic here. Only your own devices take part.
  */
 object Drops {
     /** The folder in Downloads that taken drops go to. */
