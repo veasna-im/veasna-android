@@ -4,6 +4,7 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 
 ## Unreleased
 
+- Nearby (the hotspot button on the chat list): chat with people on the same Wi-Fi who have Nearby open, in Veasna Lite or Nokor IM, with no account shared and nothing kept. Choose a name and emoji, be visible while the screen is open (or 30 minutes more), wave, accept, ignore or block a wave, chat, and Add as contact when both of you tap it.
 - Quick Drop is now only between your own devices, as in Nokor IM: the page lists your other devices on the Wi-Fi, and anyone else's drop is declined (send files to other people in a chat). The "Take these files?" question is gone; a notification says when files from your other device are in Downloads.
 - Quick Drop: the devices button above the chats opens a page that lists your own devices and contacts on the same Wi-Fi (Veasna Lite or Nokor IM). Send them files or a whole folder with no internet and no size limit, and see each drop's progress. Files you take go to Downloads › Veasna Quick Drop. Your own devices' drops are saved at once; a contact's drop asks you first (a notification if the app is closed) and is declined after 60 seconds.
 - Quantum-safe signatures: every message is also signed with ML-DSA, as Nokor IM does, and contacts whose app signs this way are checked (engine update).
