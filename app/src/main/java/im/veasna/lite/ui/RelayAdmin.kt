@@ -60,32 +60,15 @@ import java.net.URI
 
 private fun host(url: String): String = runCatching { URI(url).host }.getOrNull() ?: url
 
-/** Relays you run (PROTOCOL §9.7): the linked relays, and linking one with its invite. */
+/** Relays you run (PROTOCOL §9.7): the linked relays. Linking one is in Add from a link. */
 @Composable
-fun RelaysScreen(engine: Engine, startLink: String?, onBack: () -> Unit, onOpen: (String) -> Unit) {
-    val scope = rememberCoroutineScope()
-    var again by remember { mutableIntStateOf(0) }
-    val relays by load(again) { engine.messenger.relayAdminRelays() }
-    var link by remember { mutableStateOf(startLink.orEmpty()) }
-    var scanning by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    fun linkIt(text: String) {
-        busy = true
-        scope.launch {
-            attempt({ error = it }) {
-                val r = engine.messenger.relayAdminLink(text.trim())
-                link = ""
-                again++
-                onOpen(r.relayUrl)
-            }
-            busy = false
-        }
-    }
+fun RelaysScreen(engine: Engine, onBack: () -> Unit, onOpen: (String) -> Unit) {
+    val tick = changes(engine) { it.kind == "relay_admin" }
+    val relays by load(tick) { engine.messenger.relayAdminRelays() }
     RelayPage("Relays you run", onBack) {
         Text(
-            "If you run a Veasna relay, link it here to see how it is doing and who uses how much of its mail space. " +
-                "It never shows what messages say or who sent them.",
+            "How your relays are doing and who uses how much of their mail space. They never show what messages say or who " +
+                "sent them. To link another, paste its admin invite in Add from a link.",
             style = MaterialTheme.typography.bodyLarge,
         )
         relays?.getOrNull().orEmpty().forEach { r ->
@@ -96,30 +79,6 @@ fun RelaysScreen(engine: Engine, startLink: String?, onBack: () -> Unit, onOpen:
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
-        SectionTitle("Link a relay")
-        Text(
-            "On the relay's computer, run veasna-relay admin invite. Scan the code it shows, or paste its link. It works once, for 15 minutes.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        if (scanning) {
-            QrScanner { scanning = false; linkIt(it) }
-            TextButton(onClick = { scanning = false }) { Text("Cancel") }
-        } else {
-            OutlinedTextField(
-                value = link,
-                onValueChange = { link = it },
-                label = { Text("Admin invite link") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Button(onClick = { linkIt(link) }, enabled = !busy && link.isNotBlank(), modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                Text(if (busy) "Linking…" else "Link relay")
-            }
-            OutlinedButton(onClick = { scanning = true; error = null }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                Text("Scan the code")
-            }
-        }
-        ErrorText(error)
     }
 }
 
@@ -250,6 +209,14 @@ private fun Overview(engine: Engine, relay: String, tick: Int, run: Run) {
     val s: RelayStatsView = data?.getOrNull() ?: return Loading(data) { again++ }
     val stats = buildList {
         add(Triple("Running for", RelayWords.uptime(s.uptimeSecs.toLong()), "Version ${s.version}"))
+        if (s.hasMailbox && (s.onlineDevices > 0u || s.peakOnlineDevicesMonth > 0u)) {
+            add(Triple(
+                "Devices online",
+                RelayWords.count(s.onlineDevices.toLong()),
+                "${RelayWords.count(s.online.toLong())} accounts · highest ${RelayWords.count(s.peakOnlineDevicesDay.toLong())} today, " +
+                    "${RelayWords.count(s.peakOnlineDevicesMonth.toLong())} this month",
+            ))
+        }
         add(Triple("Connected now", RelayWords.count(s.connections.toLong()), "Highest ${RelayWords.count(s.peakConnections.toLong())}"))
         add(Triple("Traffic in", sizeOf(s.bytesIn), "${sizeOf(s.bytesOut)} out"))
         if (s.hasMailbox) {
@@ -291,6 +258,7 @@ private fun Overview(engine: Engine, relay: String, tick: Int, run: Run) {
         Text("History builds up while the relay runs.", style = MaterialTheme.typography.bodyMedium)
     } else {
         val per = if (range == "day") "per minute" else "per hour"
+        if (s.history.any { it.onlineDevices > 0u }) Chart("Devices online", s.history.map { it.onlineDevices.toLong() })
         Chart("Connected", s.history.map { it.connections.toLong() })
         Chart("Mail waiting", s.history.map { it.mail.toLong() })
         Chart("Mail in, $per", s.history.map { it.put.toLong() })
