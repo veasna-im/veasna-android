@@ -55,6 +55,7 @@ import im.veasna.lite.ui.CreateScreen
 import im.veasna.lite.ui.DevicesScreen
 import im.veasna.lite.ui.RelayScreen
 import im.veasna.lite.ui.RelaysScreen
+import im.veasna.lite.ui.AddLinkScreen
 import im.veasna.lite.ui.QuickDropScreen
 import im.veasna.lite.ui.NearbyScreen
 import im.veasna.lite.ui.NearbyChatScreen
@@ -155,8 +156,7 @@ private fun Nav(engine: Engine, open: Boolean, pending: androidx.compose.runtime
                 val link = intent.data.toString()
                 when {
                     link.startsWith("veasna://link/") -> nav.navigate("devices")
-                    link.startsWith("veasna://relay-admin") -> nav.navigate("relays?link=" + Uri.encode(link))
-                    else -> nav.navigate("add?link=" + Uri.encode(link))
+                    else -> nav.navigate("addlink?link=" + Uri.encode(link))
                 }
             }
             intent.action == Intent.ACTION_SEND -> {
@@ -207,6 +207,7 @@ private fun Nav(engine: Engine, open: Boolean, pending: androidx.compose.runtime
                 engine,
                 onOpen = { nav.navigate("chat/$it") },
                 onAdd = { nav.navigate("add") },
+                onAddLink = { nav.navigate("addlink") },
                 onNewGroup = { nav.navigate("group-new") },
                 onSettings = { nav.navigate("settings") },
                 onBackup = { nav.navigate("backup") },
@@ -259,13 +260,22 @@ private fun Nav(engine: Engine, open: Boolean, pending: androidx.compose.runtime
                 onRelays = { nav.navigate("relays") },
             )
         }
+        composable("relays") {
+            RelaysScreen(engine, onBack = { nav.popBackStack() }) { url -> nav.navigate("relay?url=" + Uri.encode(url)) }
+        }
         composable(
-            "relays?link={link}",
+            "addlink?link={link}",
             arguments = listOf(androidx.navigation.navArgument("link") { type = androidx.navigation.NavType.StringType; nullable = true; defaultValue = null }),
         ) { e ->
-            RelaysScreen(engine, e.arguments?.getString("link"), onBack = { nav.popBackStack() }) { url ->
-                nav.navigate("relay?url=" + Uri.encode(url))
-            }
+            AddLinkScreen(
+                engine,
+                e.arguments?.getString("link"),
+                onBack = { nav.popBackStack() },
+                onContactAdded = { hex -> nav.navigate("chat/$hex") { popUpTo("chats") } },
+                onOpenRelay = { url -> nav.navigate("relay?url=" + Uri.encode(url)) { popUpTo("chats") } },
+                onDevices = { nav.navigate("devices") },
+                onAddContact = { nav.navigate("add") },
+            )
         }
         composable(
             "relay?url={url}",

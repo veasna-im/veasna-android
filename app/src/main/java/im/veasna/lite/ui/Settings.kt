@@ -108,6 +108,8 @@ fun SettingsScreen(
     var again by remember { mutableIntStateOf(0) }
     val tick = changes(engine) { it.kind == "profile" || it.kind == "badges" }
     val me by load(tick, again) { engine.messenger.person("") }
+    val relayTick = changes(engine) { it.kind == "relay_admin" }
+    val relays by load(relayTick) { engine.messenger.relayAdminRelays() }
     val standing by load(again) { engine.messenger.repStanding() }
     var name by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -199,7 +201,9 @@ fun SettingsScreen(
         Link("Devices", "Use your account on another phone or computer", onDevices)
         Link("Blocked people", null, onBlocked)
         Link("Network", "Relays and the local network", onNetwork)
-        Link("Relays you run", "See how a relay you run is doing", onRelays)
+        if (relays?.getOrNull().orEmpty().isNotEmpty()) {
+            Link("Relays you run", "See how your relays are doing", onRelays)
+        }
         SectionTitle("About")
         Text("Veasna Lite ${BuildConfig.VERSION_NAME}. Free software under the MIT licence.", style = MaterialTheme.typography.bodyMedium)
     }

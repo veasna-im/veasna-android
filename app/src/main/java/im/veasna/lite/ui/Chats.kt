@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -77,6 +78,7 @@ fun ChatsScreen(
     engine: Engine,
     onOpen: (String) -> Unit,
     onAdd: () -> Unit,
+    onAddLink: () -> Unit,
     onNewGroup: () -> Unit,
     onSettings: () -> Unit,
     onBackup: () -> Unit,
@@ -98,6 +100,9 @@ fun ChatsScreen(
                             if (searching) Icons.Filled.Close else Icons.Filled.Search,
                             contentDescription = if (searching) "Close search" else "Search messages",
                         )
+                    }
+                    IconButton(onClick = onAddLink) {
+                        Icon(Icons.Filled.Link, contentDescription = "Add from a link: contacts, relay invites, new devices")
                     }
                     IconButton(onClick = onNewGroup) { Icon(Icons.Filled.GroupAdd, contentDescription = "New group") }
                     IconButton(onClick = onNearby) { Icon(Icons.Filled.WifiTethering, contentDescription = "Nearby: chat with people on this Wi-Fi") }
