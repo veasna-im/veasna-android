@@ -98,7 +98,7 @@ fun ChatsScreen(
                         )
                     }
                     IconButton(onClick = onNewGroup) { Icon(Icons.Filled.GroupAdd, contentDescription = "New group") }
-                    IconButton(onClick = onDrop) { Icon(Icons.Filled.Devices, contentDescription = "Quick Drop: send files to devices nearby") }
+                    IconButton(onClick = onDrop) { Icon(Icons.Filled.Devices, contentDescription = "Quick Drop: send files to your other devices") }
                     IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
                 },
             )

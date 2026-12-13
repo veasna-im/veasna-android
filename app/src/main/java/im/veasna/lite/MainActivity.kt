@@ -46,7 +46,6 @@ import im.veasna.lite.ui.ChatScreen
 import im.veasna.lite.ui.ChatsScreen
 import im.veasna.lite.ui.CreateScreen
 import im.veasna.lite.ui.DevicesScreen
-import im.veasna.lite.ui.DropOfferDialog
 import im.veasna.lite.ui.QuickDropScreen
 import im.veasna.lite.ui.ErrorText
 import im.veasna.lite.ui.GroupScreen
@@ -243,7 +242,6 @@ private fun Nav(engine: Engine, open: Boolean, pending: androidx.compose.runtime
         composable("network") { NetworkScreen(engine, onBack = { nav.popBackStack() }) }
         composable("share") { ShareScreen(engine, nav) }
     }
-    if (open) DropOfferDialog(engine)
 }
 
 private data class Shared(val uri: Uri?, val text: String?)

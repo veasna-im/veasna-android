@@ -68,15 +68,17 @@ object Notifier {
                 val who = event.name.ifBlank { "Someone" }
                 post(context, event.contactHex, "Contact request", "$who wants to chat with you.")
             }
-            "drop_offer" -> {
-                if (engine.foreground) return
-                val from = event.name.ifBlank { "A contact's device" }
-                post(context, DROP_TAG, "Files for you", "$from wants to send you files. Open Veasna Lite within a minute to take them.", openDropIntent(context))
-            }
         }
     }
 
     private const val DROP_TAG = "quick-drop"
+
+    /** Files from another of your devices are in Downloads; shown when the app isn't on screen. */
+    fun dropSaved(context: Context, engine: Engine, device: String) {
+        if (engine.foreground || !allowed(context)) return
+        val from = device.ifBlank { "your other device" }
+        post(context, DROP_TAG, "Quick Drop", "Files from $from are in Downloads › Veasna Quick Drop.", openDropIntent(context))
+    }
 
     private fun openDropIntent(context: Context): PendingIntent {
         val i = Intent(context, MainActivity::class.java)
@@ -98,10 +100,6 @@ object Notifier {
             .setContentIntent(open ?: openChatIntent(context, contactHex))
             .build()
         NotificationManagerCompat.from(context).notify(contactHex.hashCode(), n)
-    }
-
-    fun clearDrop(context: Context) {
-        NotificationManagerCompat.from(context).cancel(DROP_TAG.hashCode())
     }
 
     fun clear(context: Context, contactHex: String) {

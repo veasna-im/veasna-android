@@ -57,9 +57,6 @@ class Engine(private val context: Context) {
     /** Quick Drop: bytes moved so far, per drop that is running. */
     val dropProgress = MutableStateFlow<Map<String, Long>>(emptyMap())
 
-    /** Quick Drop: contacts' drops waiting for an answer, oldest first. */
-    val dropOffers = MutableStateFlow<List<String>>(emptyList())
-
     /** Quick Drop: the names moved to Downloads, per drop taken. */
     val dropPublished = MutableStateFlow<Map<String, List<String>>>(emptyMap())
 
@@ -80,16 +77,17 @@ class Engine(private val context: Context) {
     private fun onDrop(event: UiEvent) {
         when (event.kind) {
             "drop_progress" -> dropProgress.update { it + (event.note to event.id) }
-            "drop_offer" -> dropOffers.update { it + event.note }
             "drop_done" -> {
                 val id = event.note
-                dropOffers.update { it - id }
                 dropProgress.update { it - id }
                 dropStaged.remove(id)?.deleteRecursively()
                 launch {
                     val d = messenger.drops().find { it.id == id } ?: return@launch
                     val names = runCatching { Drops.publish(context, d) }.getOrDefault(emptyList())
-                    if (names.isNotEmpty()) dropPublished.update { it + (id to names) }
+                    if (names.isNotEmpty()) {
+                        dropPublished.update { it + (id to names) }
+                        Notifier.dropSaved(context, this@Engine, d.deviceName)
+                    }
                 }
             }
         }

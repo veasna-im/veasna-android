@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
@@ -22,7 +20,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import im.veasna.core.DropView
 import im.veasna.core.NearbyView
-import im.veasna.lite.Notifier
 import im.veasna.lite.data.Drops
 import im.veasna.lite.data.Engine
 import im.veasna.lite.data.plain
@@ -49,10 +45,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-
-/** "Dara Sok's device", "Your device" or the device's own name. */
-private fun owner(n: NearbyView, names: Map<String, String>): String =
-    if (n.own) "Your device" else names[n.rootHex]?.let { "$it's device" } ?: "A contact's device"
 
 /** "Holiday and 2 more · 48 files, 177 MB". */
 fun dropSummary(d: DropView): String {
@@ -63,7 +55,7 @@ fun dropSummary(d: DropView): String {
 }
 
 private fun stateText(d: DropView, published: List<String>?): String = when (d.state) {
-    "waiting" -> if (d.incoming) "Waiting for your answer" else "Waiting for them to say yes"
+    "waiting" -> "Waiting…"
     "sending" -> "Sending…"
     "receiving" -> "Receiving…"
     "done" -> when {
@@ -76,8 +68,8 @@ private fun stateText(d: DropView, published: List<String>?): String = when (d.s
 }
 
 /**
- * Quick Drop (PROTOCOL §6.5): your own devices and contacts on this Wi-Fi, sending them files or a
- * folder, and the drops so far.
+ * Quick Drop (PROTOCOL §6.5): your other devices on this Wi-Fi, sending them files or a folder, and
+ * the drops so far. Files for other people go through a chat.
  */
 @Composable
 fun QuickDropScreen(engine: Engine, onBack: () -> Unit) {
@@ -94,7 +86,6 @@ fun QuickDropScreen(engine: Engine, onBack: () -> Unit) {
     }
     val nearby by load(tick, again) { engine.messenger.dropNearby() }
     val drops by load(tick) { engine.messenger.drops() }
-    val names by load(tick) { engine.messenger.contacts().associate { it.rootHex to it.name } }
     val lan by load(Unit) { engine.messenger.getSettings().lan }
     val progress by engine.dropProgress.collectAsStateWithLifecycle()
     val published by engine.dropPublished.collectAsStateWithLifecycle()
@@ -131,27 +122,24 @@ fun QuickDropScreen(engine: Engine, onBack: () -> Unit) {
         ) {
             Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "Send files and folders straight to your own devices and your contacts on this Wi-Fi. Nothing goes through the internet, and there is no size limit.",
+                    "Move files and folders between your own devices on this Wi-Fi. To send files to someone else, use a chat.",
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 if (lan?.getOrNull() == false) {
                     ErrorText("Quick Drop is off. Turn on \"Find devices on this Wi-Fi\" in Settings.")
                 }
-                SectionTitle("Nearby")
+                SectionTitle("Your devices nearby")
                 val list = nearby?.getOrNull().orEmpty()
                 if (list.isEmpty()) {
                     Text(
-                        "No devices yet. Open Veasna Lite or Nokor IM on the other device, on the same Wi-Fi.",
+                        "None yet. Open Veasna Lite or Nokor IM on your other device, on the same Wi-Fi.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 list.forEach { n ->
-                    val label = n.deviceName.ifBlank { "A device" }
-                    ListItem(
-                        headlineContent = { Text(label) },
-                        supportingContent = { Text(owner(n, names?.getOrNull().orEmpty())) },
-                    )
+                    val label = n.deviceName.ifBlank { "Your other device" }
+                    ListItem(headlineContent = { Text(label) })
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { target = n; pickFiles.launch(arrayOf("*/*")) },
@@ -169,17 +157,14 @@ fun QuickDropScreen(engine: Engine, onBack: () -> Unit) {
                 if (busy) Text("Getting the files ready…", style = MaterialTheme.typography.bodyMedium)
                 ErrorText(error)
 
-                SectionTitle("Drops")
                 val all = drops?.getOrNull().orEmpty()
-                if (all.isEmpty()) {
-                    Text("Nothing sent or taken yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                if (all.isNotEmpty()) SectionTitle("Recent")
                 all.forEach { d ->
-                    val who = d.deviceName.ifBlank { "a device" }
+                    val who = d.deviceName.ifBlank { "your other device" }
                     val running = d.state == "sending" || d.state == "receiving"
                     val done = progress[d.id]
                     ListItem(
-                        headlineContent = { Text((if (d.incoming) "From " else "To ") + who + " · " + timeOf(d.atMs)) },
+                        headlineContent = { Text((if (d.incoming) "From " else "To ") + who) },
                         supportingContent = {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(dropSummary(d))
@@ -198,7 +183,7 @@ fun QuickDropScreen(engine: Engine, onBack: () -> Unit) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
                 Text(
-                    "Files you take are saved in ${Drops.savedIn}. Your own devices' drops are saved at once; a contact's drop asks you first.",
+                    "Files you get are saved in ${Drops.savedIn}.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 12.dp),
@@ -206,50 +191,4 @@ fun QuickDropScreen(engine: Engine, onBack: () -> Unit) {
             }
         }
     }
-}
-
-/** A contact's drop waiting for an answer, shown over any screen. It is declined after 60 s. */
-@Composable
-fun DropOfferDialog(engine: Engine) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val offers by engine.dropOffers.collectAsStateWithLifecycle()
-    val id = offers.firstOrNull() ?: return
-    val drop by load(id) { engine.messenger.drops().find { it.id == id } }
-    val names by load(id) { engine.messenger.contacts().associate { it.rootHex to it.name } }
-    val d = drop?.getOrNull() ?: return
-    var left by remember(id) { mutableIntStateOf(60) }
-    LaunchedEffect(id) {
-        val end = d.atMs + 60_000
-        while (true) {
-            left = ((end - System.currentTimeMillis()) / 1000).toInt().coerceAtLeast(0)
-            if (left == 0) break
-            delay(1000)
-        }
-    }
-    fun answer(yes: Boolean) {
-        engine.dropOffers.value = engine.dropOffers.value - id
-        Notifier.clearDrop(context)
-        scope.launch { engine.messenger.dropAnswer(id, yes) }
-    }
-    val who = names?.getOrNull()?.get(d.rootHex) ?: "A contact"
-    AlertDialog(
-        onDismissRequest = {},
-        title = { Text("Take these files?") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("$who wants to send you ${dropSummary(d)} from ${d.deviceName.ifBlank { "their device" }}.", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    if (left > 0) "If you don't answer, it is declined in $left seconds." else "It was declined because there was no answer.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        },
-        confirmButton = {
-            Button(onClick = { answer(true) }, enabled = left > 0, modifier = Modifier.heightIn(min = 48.dp)) { Text("Save them") }
-        },
-        dismissButton = {
-            TextButton(onClick = { answer(false) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (left > 0) "Decline" else "Close") }
-        },
-    )
 }
