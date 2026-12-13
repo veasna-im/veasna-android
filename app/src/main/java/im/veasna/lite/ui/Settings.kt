@@ -101,6 +101,7 @@ fun SettingsScreen(
     onDevices: () -> Unit,
     onBlocked: () -> Unit,
     onNetwork: () -> Unit,
+    onRelays: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -198,6 +199,7 @@ fun SettingsScreen(
         Link("Devices", "Use your account on another phone or computer", onDevices)
         Link("Blocked people", null, onBlocked)
         Link("Network", "Relays and the local network", onNetwork)
+        Link("Relays you run", "See how a relay you run is doing", onRelays)
         SectionTitle("About")
         Text("Veasna Lite ${BuildConfig.VERSION_NAME}. Free software under the MIT licence.", style = MaterialTheme.typography.bodyMedium)
     }

@@ -4,6 +4,7 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 
 ## Unreleased
 
+- Relays you run (Settings): link a Veasna relay you host with the invite its host prints (scan the code or paste the link), then see how it is doing, who uses how much of its mail space (sizes and times, never messages or senders), its admins and its log, and keep it tidy: clear or remove a mailbox, block an account or device, reload, remove expired mail, invite or remove admins. Engine 3d015fa.
 - Share to Veasna Lite from any app: files (one or many) can now go to one of your own devices nearby with Quick Drop, as well as to a chat.
 - Nearby (the hotspot button on the chat list): chat with people on the same Wi-Fi who have Nearby open, in Veasna Lite or Nokor IM, with no account shared and nothing kept. Choose a name and emoji, be visible while the screen is open (or 30 minutes more), wave, accept, ignore or block a wave, chat, and Add as contact when both of you tap it.
 - Quick Drop is now only between your own devices, as in Nokor IM: the page lists your other devices on the Wi-Fi, and anyone else's drop is declined (send files to other people in a chat). The "Take these files?" question is gone; a notification says when files from your other device are in Downloads.
