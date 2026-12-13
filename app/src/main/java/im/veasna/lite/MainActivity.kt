@@ -24,6 +24,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import im.veasna.lite.ui.SectionTitle
+import im.veasna.lite.data.Drops
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -150,7 +157,13 @@ private fun Nav(engine: Engine, open: Boolean, pending: androidx.compose.runtime
                 @Suppress("DEPRECATION")
                 val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
                 val text = intent.getStringExtra(Intent.EXTRA_TEXT)
-                shared.value = Shared(uri, text)
+                shared.value = Shared(listOfNotNull(uri), text)
+                nav.navigate("share")
+            }
+            intent.action == Intent.ACTION_SEND_MULTIPLE -> {
+                @Suppress("DEPRECATION")
+                val uris = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+                shared.value = Shared(uris, null)
                 nav.navigate("share")
             }
         }
@@ -251,11 +264,14 @@ private fun Nav(engine: Engine, open: Boolean, pending: androidx.compose.runtime
     }
 }
 
-private data class Shared(val uri: Uri?, val text: String?)
+private data class Shared(val uris: List<Uri>, val text: String?)
 
 private val shared = mutableStateOf<Shared?>(null)
 
-/** A file or text shared from another app: pick the chat it goes to. */
+/**
+ * Files or text shared from another app: pick the chat they go to, or (files only) one of your own
+ * devices nearby, which gets them with Quick Drop.
+ */
 @Composable
 private fun ShareScreen(engine: Engine, nav: NavHostController) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -264,19 +280,57 @@ private fun ShareScreen(engine: Engine, nav: NavHostController) {
         val (all, groups) = chatList(engine)
         all.filter { it.state == "approved" && groups[it.rootHex]?.left != true }
     }
-    var error by remember { mutableStateOf<String?>(null) }
+    var again by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(4000)
+            again++
+        }
+    }
     val what = shared.value
+    val files = what?.uris.orEmpty()
+    val devices by load(again) { if (files.isEmpty()) emptyList() else engine.messenger.dropNearby() }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
     Scaffold(topBar = { Bar("Send to", onBack = { nav.popBackStack() }) }) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad)) {
+        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState())) {
             ErrorText(error)
+            if (busy) Text("Getting the files ready…", modifier = Modifier.padding(horizontal = 16.dp))
+            val mine = devices?.getOrNull().orEmpty()
+            if (mine.isNotEmpty()) {
+                SectionTitle("Your devices nearby")
+                mine.forEach { d ->
+                    val label = d.deviceName.ifBlank { "Your other device" }
+                    ListItem(
+                        headlineContent = { Text(label) },
+                        supportingContent = { Text("Quick Drop") },
+                        modifier = Modifier.clickable(enabled = !busy) {
+                            busy = true
+                            error = null
+                            scope.launch {
+                                try {
+                                    val paths = withContext(Dispatchers.IO) { Drops.stageFiles(context, files) }
+                                    val id = engine.messenger.dropSend(d.deviceHex, paths)
+                                    paths.firstOrNull()?.let { java.io.File(it).parentFile }?.let { engine.dropStaged[id] = it }
+                                    shared.value = null
+                                    nav.navigate("drop") { popUpTo("chats") }
+                                } catch (e: Exception) {
+                                    error = e.plain
+                                }
+                                busy = false
+                            }
+                        },
+                    )
+                }
+                SectionTitle("Chats")
+            }
             contacts?.getOrNull().orEmpty().forEach { c ->
                 ListItem(
                     headlineContent = { Text(c.name) },
                     modifier = Modifier.clickable {
                         scope.launch {
                             try {
-                                val uri = what?.uri
-                                if (uri != null) {
+                                for (uri in files) {
                                     val cr = context.contentResolver
                                     var name = "file"
                                     cr.query(uri, null, null, null, null)?.use { cur ->
@@ -286,8 +340,9 @@ private fun ShareScreen(engine: Engine, nav: NavHostController) {
                                     val bytes = withContext(Dispatchers.IO) { cr.openInputStream(uri)?.use { it.readBytes() } }
                                         ?: throw IllegalStateException("That file can't be read.")
                                     engine.messenger.sendFile(c.rootHex, bytes, name, cr.getType(uri) ?: "")
-                                } else if (!what?.text.isNullOrBlank()) {
-                                    engine.messenger.sendText(c.rootHex, what?.text ?: "", null)
+                                }
+                                if (files.isEmpty() && !what?.text.isNullOrBlank()) {
+                                    engine.messenger.sendText(c.rootHex, what.text.orEmpty(), null)
                                 }
                                 shared.value = null
                                 nav.navigate("chat/${c.rootHex}") { popUpTo("chats") }
