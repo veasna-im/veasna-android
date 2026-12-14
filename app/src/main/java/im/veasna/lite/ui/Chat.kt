@@ -493,7 +493,7 @@ private fun FileBody(engine: Engine, m: MessageView) {
     val picture = f.available && f.mimeType in SHOWN && f.size <= 8uL * 1024uL * 1024uL
     if (picture) {
         // Shown at most 280 × 320 dp: decoded to fit 320 dp, not at full size.
-        val bmp by rememberPicture(engine, m.id, f.available, 320.dp, fill = false)
+        val bmp = rememberPicture(engine, m.id, f.available, 320.dp, fill = false).value
         if (bmp != null) {
             Image(
                 bmp.asImageBitmap(),
