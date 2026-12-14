@@ -4,6 +4,7 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 
 ## Unreleased
 
+- Albums: photos and videos someone sent together show as one grid with the caption under it, as in Nokor IM; Delete removes the whole album. Long messages over 4,096 characters go as several messages, and Nearby now finds iPhones and iPads.
 - Add from a link (the link button at the top of Chats): paste a Veasna link or scan its QR code and see what it is before anything happens: a contact (their identity to compare, and a request to send), a relay admin invite (link the relay), or a new device asking to join. veasna:// links opened from other apps land here too. Pairing codes stay under Add contact.
 - Relays you run shows in Settings only once a relay is linked, and linking moved to Add from a link. When one of your devices links a relay, your other devices get access by themselves, each with a key of its own.
 - A relay's Overview shows devices online now with the day's and month's highest, and a Devices online chart (relays from this version on). Engine d26305a.

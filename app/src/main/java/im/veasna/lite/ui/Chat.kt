@@ -16,6 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -184,8 +186,10 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
         Column(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).imePadding()) {
             if (c?.state == "requested_in") RequestCard(engine, c) {}
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
-                items(list, key = { it.id }) { m ->
-                    Bubble(engine, rootHex, m, list.firstOrNull { it.id == m.replyToId }, group, onChanged = { again++ }) { menu = m }
+                // An album shows once, at its first item (PROTOCOL §5.2).
+                items(list.filter { it.albumId == 0L || it.albumId == it.id }, key = { it.id }) { m ->
+                    val album = if (m.albumId == 0L) emptyList() else list.filter { it.albumId == m.albumId }
+                    Bubble(engine, rootHex, m, list.firstOrNull { it.id == m.replyToId }, group, album, onChanged = { again++ }) { menu = m }
                 }
             }
             if (c?.state == "requested_out") {
@@ -315,12 +319,14 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     confirmDelete?.let { d ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
-            title = { Text("Delete this message?") },
+            title = { Text(if (d.albumId != 0L) "Delete this album?" else "Delete this message?") },
             text = { Text(if (group != null) "It is deleted for everyone in ${group.title}." else "It is deleted for you and for ${c?.name ?: "them"}.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = null
-                    scope.launch { attempt({ error = it }) { engine.messenger.deleteMessage(rootHex, d.envId); again++ } }
+                    // An album goes as a whole.
+                    val all = if (d.albumId == 0L) listOf(d) else list.filter { it.albumId == d.albumId }
+                    scope.launch { attempt({ error = it }) { all.forEach { engine.messenger.deleteMessage(rootHex, it.envId) }; again++ } }
                 }) { Text("Delete") }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
@@ -373,6 +379,7 @@ private fun Bubble(
     m: MessageView,
     reply: MessageView?,
     group: GroupView?,
+    album: List<MessageView>,
     onChanged: () -> Unit,
     onMenu: () -> Unit,
 ) {
@@ -408,6 +415,10 @@ private fun Bubble(
                 val f = m.file
                 when {
                     m.deleted -> Text("Message deleted", style = MaterialTheme.typography.bodyMedium, color = t.text2)
+                    album.size > 1 -> {
+                        AlbumBody(engine, album)
+                        if (m.text.isNotBlank()) Text(m.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp))
+                    }
                     m.voice != null -> VoiceBody(engine, rootHex, m, onPlayed = onChanged)
                     f != null -> FileBody(engine, m)
                     else -> Text(m.text, style = MaterialTheme.typography.bodyLarge)
@@ -424,7 +435,7 @@ private fun Bubble(
                     Text(timeOf(m.hlcMs), style = MaterialTheme.typography.labelSmall, color = t.text2)
                     if (m.outgoing && !m.deleted) {
                         Spacer(Modifier.width(4.dp))
-                        StatusTick(m)
+                        StatusTick(album.lastOrNull() ?: m)
                     }
                 }
             }
@@ -433,6 +444,58 @@ private fun Bubble(
 }
 
 private val SHOWN = setOf("image/jpeg", "image/png", "image/gif", "image/webp")
+
+/** Photos and videos sent together: a grid of square tiles, 2 across for 2 or 4, else 3. */
+@Composable
+private fun AlbumBody(engine: Engine, items: List<MessageView>) {
+    val across = if (items.size == 2 || items.size == 4) 2 else 3
+    val videos = items.count { it.file?.mimeType?.startsWith("video/") == true }
+    val photos = items.size - videos
+    val label = "Album, " + listOfNotNull(
+        if (photos > 0) "$photos photo${if (photos == 1) "" else "s"}" else null,
+        if (videos > 0) "$videos video${if (videos == 1) "" else "s"}" else null,
+    ).joinToString(" and ")
+    Column(Modifier.width(280.dp).semantics { contentDescription = label }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        items.chunked(across).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                row.forEach { m -> AlbumTile(engine, m, Modifier.weight(1f)) }
+                repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumTile(engine: Engine, m: MessageView, modifier: Modifier) {
+    val f = m.file
+    val video = f?.mimeType?.startsWith("video/") == true
+    val bmp = if (f != null && f.available && f.mimeType in SHOWN && f.size <= 8uL * 1024uL * 1024uL) {
+        val bytes by load(m.id, f.available) { engine.messenger.fileBytes(m.id) }
+        remember(bytes) {
+            bytes?.getOrNull()?.let { b ->
+                // Tiles are small: decode at a quarter size or less.
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(b, 0, b.size, bounds)
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= 300) sample *= 2
+                BitmapFactory.decodeByteArray(b, 0, b.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            }
+        }
+    } else {
+        null
+    }
+    Box(
+        modifier.aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+            .semantics { contentDescription = (if (video) "Video " else "Photo ") + (f?.fileName ?: "") },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (bmp != null) {
+            Image(bmp.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+        } else {
+            Text(if (video) "▶" else "🖼", style = MaterialTheme.typography.titleLarge)
+        }
+    }
+}
 
 @Composable
 private fun FileBody(engine: Engine, m: MessageView) {
