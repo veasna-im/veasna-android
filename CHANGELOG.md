@@ -4,6 +4,7 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 
 ## Unreleased
 
+- Long chats with many photos stay light: a photo opens only while it is on screen, at the size it is shown instead of full size, and off the main thread so scrolling stays smooth. Photos you scroll back to show at once.
 - Uses less battery in the background: while Veasna isn't on screen it stops announcing itself on the Wi-Fi and checks in every 2 minutes instead of every 30 s. Messages still arrive, and it catches up at once when you open it.
 - Albums: photos and videos someone sent together show as one grid with the caption under it, as in Nokor IM; Delete removes the whole album. Long messages over 4,096 characters go as several messages, and Nearby now finds iPhones and iPads.
 - Add from a link (the link button at the top of Chats): paste a Veasna link or scan its QR code and see what it is before anything happens: a contact (their identity to compare, and a request to send), a relay admin invite (link the relay), or a new device asking to join. veasna:// links opened from other apps land here too. Pairing codes stay under Add contact.
