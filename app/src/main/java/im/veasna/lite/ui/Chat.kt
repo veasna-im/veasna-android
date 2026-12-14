@@ -3,7 +3,6 @@ package im.veasna.lite.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -470,17 +469,8 @@ private fun AlbumTile(engine: Engine, m: MessageView, modifier: Modifier) {
     val f = m.file
     val video = f?.mimeType?.startsWith("video/") == true
     val bmp = if (f != null && f.available && f.mimeType in SHOWN && f.size <= 8uL * 1024uL * 1024uL) {
-        val bytes by load(m.id, f.available) { engine.messenger.fileBytes(m.id) }
-        remember(bytes) {
-            bytes?.getOrNull()?.let { b ->
-                // Tiles are small: decode at a quarter size or less.
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(b, 0, b.size, bounds)
-                var sample = 1
-                while (bounds.outWidth / (sample * 2) >= 300) sample *= 2
-                BitmapFactory.decodeByteArray(b, 0, b.size, BitmapFactory.Options().apply { inSampleSize = sample })
-            }
-        }
+        // Tiles are at most 140 dp across (2 in a 280 dp album).
+        rememberPicture(engine, m.id, f.available, 140.dp, fill = true).value
     } else {
         null
     }
@@ -502,13 +492,8 @@ private fun FileBody(engine: Engine, m: MessageView) {
     val f = m.file ?: return
     val picture = f.available && f.mimeType in SHOWN && f.size <= 8uL * 1024uL * 1024uL
     if (picture) {
-        val bytes by load(m.id, f.available) { engine.messenger.fileBytes(m.id) }
-        val bmp = remember(bytes) {
-            bytes?.getOrNull()?.let { b ->
-                val opts = BitmapFactory.Options().apply { inSampleSize = 1 }
-                BitmapFactory.decodeByteArray(b, 0, b.size, opts)
-            }
-        }
+        // Shown at most 280 × 320 dp: decoded to fit 320 dp, not at full size.
+        val bmp = rememberPicture(engine, m.id, f.available, 320.dp, fill = false).value
         if (bmp != null) {
             Image(
                 bmp.asImageBitmap(),
