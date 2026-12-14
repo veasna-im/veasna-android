@@ -27,12 +27,20 @@ class VeasnaApp : Application() {
             override fun onStart(owner: LifecycleOwner) {
                 engine.foreground = true
                 try { multicast?.acquire() } catch (_: Exception) {}
-                engine.launch { engine.messenger.wake(); engine.updateLeaseRank() }
+                engine.launch {
+                    // Back on screen: beacon and check in at once (PROTOCOL §6.3).
+                    engine.messenger.setAppBackground(false)
+                    engine.messenger.wake()
+                    engine.updateLeaseRank()
+                }
             }
 
             override fun onStop(owner: LifecycleOwner) {
                 engine.foreground = false
                 try { multicast?.release() } catch (_: Exception) {}
+                // Off screen: no timed beacons and a slower round, to save the battery. Messages
+                // pushed to the phone still arrive.
+                engine.launch { engine.messenger.setAppBackground(true) }
             }
         })
     }
