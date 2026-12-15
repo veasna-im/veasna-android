@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
@@ -522,6 +523,7 @@ private fun FileBody(engine: Engine, m: MessageView) {
             return
         }
     }
+    Column {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Filled.InsertDriveFile, contentDescription = null, modifier = Modifier.size(32.dp))
         Spacer(Modifier.width(8.dp))
@@ -529,14 +531,43 @@ private fun FileBody(engine: Engine, m: MessageView) {
             Text(f.fileName, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 sizeOf(f.size) + when {
-                    f.multiPart -> " · Veasna Lite can't open files sent in parts yet"
-                    !f.available -> " · Arriving…"
-                    else -> ""
+                    f.available -> ""
+                    f.partsTotal > 1u -> " · Arriving… (${f.partsHere} of ${f.partsTotal} parts here)"
+                    else -> " · Arriving…"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = LocalTokens.current.text2,
             )
         }
+    }
+    directNote(m)?.let { note ->
+        Spacer(Modifier.height(6.dp))
+        // Red, with a warning sign so it is not colour alone (WCAG 1.4.1).
+        Text(
+            "⚠ $note",
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalTokens.current.danger,
+            modifier = Modifier.widthIn(max = 280.dp),
+        )
+    }
+    }
+}
+
+/** A file this big gets the note that it goes straight between the two devices. */
+private const val LARGE_FILE = 10uL * 1024uL * 1024uL
+
+/**
+ * The small red note on a large file while it travels: files go straight from one device to the
+ * other, so a big one takes time and can be cut off by a slow or unstable internet; it then carries
+ * on by itself.
+ */
+internal fun directNote(m: MessageView): String? {
+    val f = m.file ?: return null
+    if (f.size < LARGE_FILE) return null
+    return when {
+        m.outgoing && !m.delivered -> "This file goes straight to their device, not through a server. A large file can take a while and may stop if either internet is slow or unstable. It carries on by itself while you're both online."
+        !m.outgoing && !f.available -> "This file comes straight from their device. A large file can take a while and may stop if either internet is slow or unstable. It carries on by itself while you're both online."
+        else -> null
     }
 }
 
@@ -553,7 +584,8 @@ private suspend fun sendUri(engine: Engine, context: android.content.Context, ro
             if (s >= 0 && !cur.isNull(s)) size = cur.getLong(s)
         }
     }
-    if (size > 64L * 1024 * 1024) throw IllegalStateException("That file is bigger than 64 MB, the most Veasna Lite can send.")
+    // The wire has no limit (32 MiB parts), but the file is held in memory while it is sealed.
+    if (size > 512L * 1024 * 1024) throw IllegalStateException("That file is bigger than 512 MB, the most Veasna Lite on a phone can send for now.")
     val bytes = withContext(Dispatchers.IO) { cr.openInputStream(uri)?.use { it.readBytes() } }
         ?: throw IllegalStateException("That file can't be read.")
     engine.messenger.sendFile(rootHex, bytes, name, cr.getType(uri) ?: "")
