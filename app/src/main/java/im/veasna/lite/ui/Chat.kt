@@ -91,6 +91,7 @@ import androidx.core.content.FileProvider
 import im.veasna.core.ContactView
 import im.veasna.core.GroupView
 import im.veasna.core.MessageView
+import im.veasna.core.StatusView
 import im.veasna.lite.Notifier
 import im.veasna.lite.data.Engine
 import kotlinx.coroutines.Dispatchers
@@ -123,6 +124,15 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     val listState = rememberLazyListState()
     val c = contact?.getOrNull() ?: group?.asChat()
     val list = messages?.getOrNull().orEmpty()
+    // PROTOCOL §9.8: online / last seen for a 1:1 chat, asked again every minute while it's open.
+    var status by remember(rootHex) { mutableStateOf<StatusView?>(null) }
+    val approved = group == null && contact?.getOrNull()?.state == "approved"
+    LaunchedEffect(rootHex, approved) {
+        while (approved) {
+            runCatching { engine.messenger.contactStatuses(listOf(rootHex)).firstOrNull() }.getOrNull()?.let { status = it }
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
 
     DisposableEffect(rootHex) {
         engine.openChat = rootHex
@@ -170,7 +180,15 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
                             if (group != null) Column {
                                 Text(group.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(memberLine(group), style = MaterialTheme.typography.bodySmall, color = LocalTokens.current.text2)
-                            } else NameWithCheck(c.name, c.badges, MaterialTheme.typography.titleMedium)
+                            } else Column {
+                                NameWithCheck(c.name, c.badges, MaterialTheme.typography.titleMedium)
+                                val line = RelayWords.statusLine(status?.state, status?.lastSeenMs ?: 0)
+                                if (line.isNotEmpty()) Text(
+                                    line,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (status?.state == "online") LocalTokens.current.ok else LocalTokens.current.text2,
+                                )
+                            }
                         }
                     }
                 },

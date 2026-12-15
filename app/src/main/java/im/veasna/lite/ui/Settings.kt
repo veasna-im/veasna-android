@@ -40,6 +40,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.RadioButton
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.scale
 import im.veasna.lite.BuildConfig
@@ -196,6 +199,7 @@ fun SettingsScreen(
             "Messages arrive while the app is closed. Uses a little more battery.",
             stay,
         ) { stay = it; ConnectionService.setWanted(context, it) }
+        LastSeenSetting(engine)
         SectionTitle("Account")
         Link("Back up your 24 words", if (settings.backedUp) null else "Not done yet", onBackup)
         Link("Devices", "Use your account on another phone or computer", onDevices)
@@ -288,4 +292,35 @@ fun NetworkScreen(engine: Engine, onBack: () -> Unit) {
             }
         }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Save and reconnect") }
     }
+}
+
+/** Last seen & online (PROTOCOL §9.8): who may see it. Saved at once. */
+@Composable
+private fun LastSeenSetting(engine: Engine) {
+    val scope = rememberCoroutineScope()
+    var who by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { who = runCatching { engine.messenger.statusVisibility() }.getOrNull() }
+    SectionTitle("Last seen & online")
+    Text(
+        "Who can see when you're online. If you hide yours, you won't see anyone else's either.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Column(Modifier.selectableGroup()) {
+        listOf("everybody" to "Everybody", "contacts" to "My contacts", "nobody" to "Nobody").forEach { (value, label) ->
+            ListItem(
+                headlineContent = { Text(label) },
+                leadingContent = { RadioButton(selected = who == value, onClick = null) },
+                modifier = Modifier.selectable(selected = who == value, role = Role.RadioButton) {
+                    scope.launch {
+                        attempt({ error = it }) {
+                            engine.messenger.setStatusVisibility(value)
+                            who = value
+                        }
+                    }
+                },
+            )
+        }
+    }
+    ErrorText(error)
 }
