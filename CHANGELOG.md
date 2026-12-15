@@ -4,6 +4,7 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 
 ## Unreleased
 
+- A contact request sent while offline no longer stays on "waiting": it goes again as soon as you're online (veasna-core 3bb0c6f, issue veasna-core#62).
 - Replies, reactions, edits and deletes now reach Nokor IM and come back from it: a reply shows its quote on both sides (veasna-core #58).
 - Online and last seen: a chat shows "online", "last seen 5 min ago" or "last seen recently" under the contact's name, checked every minute while it is open. Settings → *Last seen & online* sets who can see yours (Everybody, My contacts, Nobody; with Nobody you see nobody's). In the background the app tells your relays you are away (core #56).
 - Long chats with many photos stay light: a photo opens only while it is on screen, at the size it is shown instead of full size, and off the main thread so scrolling stays smooth. Photos you scroll back to show at once.
