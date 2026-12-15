@@ -362,15 +362,7 @@ private fun ShareScreen(engine: Engine, nav: NavHostController) {
                         scope.launch {
                             try {
                                 for (uri in files) {
-                                    val cr = context.contentResolver
-                                    var name = "file"
-                                    cr.query(uri, null, null, null, null)?.use { cur ->
-                                        val n = cur.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                                        if (cur.moveToFirst() && n >= 0) name = cur.getString(n) ?: name
-                                    }
-                                    val bytes = withContext(Dispatchers.IO) { cr.openInputStream(uri)?.use { it.readBytes() } }
-                                        ?: throw IllegalStateException("That file can't be read.")
-                                    engine.messenger.sendFile(c.rootHex, bytes, name, cr.getType(uri) ?: "")
+                                    withContext(Dispatchers.IO) { im.veasna.lite.ui.sendUriStreamed(engine, context, c.rootHex, uri) }
                                 }
                                 if (files.isEmpty() && !what?.text.isNullOrBlank()) {
                                     engine.messenger.sendText(c.rootHex, what.text.orEmpty(), null)
