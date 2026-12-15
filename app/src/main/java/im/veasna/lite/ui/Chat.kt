@@ -158,8 +158,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
         val m = saving
         if (uri != null && m != null) scope.launch {
             attempt({ error = it }) {
-                val bytes = engine.messenger.fileBytes(m.id)
-                withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } }
+                withContext(Dispatchers.IO) { saveToUri(engine, context, m.id, uri) }
             }
         }
         saving = null
@@ -571,35 +570,19 @@ internal fun directNote(m: MessageView): String? {
     }
 }
 
-/** Reads a picked file and sends it. */
+/** Reads a picked file and sends it, a part at a time. */
 private suspend fun sendUri(engine: Engine, context: android.content.Context, rootHex: String, uri: Uri) {
-    val cr = context.contentResolver
-    var name = "file"
-    var size = -1L
-    cr.query(uri, null, null, null, null)?.use { cur ->
-        if (cur.moveToFirst()) {
-            val n = cur.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            val s = cur.getColumnIndex(OpenableColumns.SIZE)
-            if (n >= 0) name = cur.getString(n) ?: name
-            if (s >= 0 && !cur.isNull(s)) size = cur.getLong(s)
-        }
-    }
-    // The wire has no limit (32 MiB parts), but the file is held in memory while it is sealed.
-    if (size > 512L * 1024 * 1024) throw IllegalStateException("That file is bigger than 512 MB, the most Veasna Lite on a phone can send for now.")
-    val bytes = withContext(Dispatchers.IO) { cr.openInputStream(uri)?.use { it.readBytes() } }
-        ?: throw IllegalStateException("That file can't be read.")
-    engine.messenger.sendFile(rootHex, bytes, name, cr.getType(uri) ?: "")
+    withContext(Dispatchers.IO) { sendUriStreamed(engine, context, rootHex, uri) }
 }
 
 /** Opens a received file in another app, through a short-lived copy only that app may read. */
 private suspend fun shareFile(engine: Engine, context: android.content.Context, m: MessageView) {
     val f = m.file ?: return
-    val bytes = engine.messenger.fileBytes(m.id)
     val dir = File(context.cacheDir, "shared").apply { mkdirs() }
     dir.listFiles()?.forEach { it.delete() }
     val safe = f.fileName.replace(Regex("[/\\\\:]"), "_").ifBlank { "file" }
     val out = File(dir, safe)
-    withContext(Dispatchers.IO) { out.writeBytes(bytes) }
+    withContext(Dispatchers.IO) { out.outputStream().use { engine.messenger.saveFileStream(m.id, StreamSink(it)) } }
     val uri = FileProvider.getUriForFile(context, context.packageName + ".files", out)
     val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, f.mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     context.startActivity(Intent.createChooser(view, f.fileName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
