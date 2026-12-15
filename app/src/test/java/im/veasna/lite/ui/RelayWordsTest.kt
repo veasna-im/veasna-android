@@ -29,4 +29,15 @@ class RelayWordsTest {
         assertEquals("Too many at once", RelayWords.refusal("rate_limited"))
         assertEquals("That mailbox was already empty.", RelayWords.done("clear_mailbox", 0, 0))
     }
+
+    @Test
+    fun statusLineSaysOnlineLastSeenOrRecently() {
+        val now = 1_000_000_000L
+        assertEquals("", RelayWords.statusLine(null, 0, now))
+        assertEquals("online", RelayWords.statusLine("online", 0, now))
+        assertEquals("last seen 5 min ago", RelayWords.statusLine("offline", now - 5 * 60_000, now))
+        assertEquals("last seen just now", RelayWords.statusLine("away", now - 10_000, now))
+        assertEquals("last seen recently", RelayWords.statusLine("offline", 0, now))
+        assertEquals("last seen recently", RelayWords.statusLine("recently", 0, now))
+    }
 }

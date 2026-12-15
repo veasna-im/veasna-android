@@ -17,6 +17,15 @@ object RelayWords {
         }
     }
 
+    /** The line under a contact's name (PROTOCOL §9.8): "online", "last seen 5 min ago" or
+     *  "last seen recently"; empty before the first answer. */
+    fun statusLine(state: String?, lastSeenMs: Long, now: Long = System.currentTimeMillis()): String = when {
+        state == null -> ""
+        state == "online" -> "online"
+        (state == "away" || state == "offline") && lastSeenMs > 0 -> "last seen ${ago(lastSeenMs, now)}"
+        else -> "last seen recently"
+    }
+
     /** "just now", "5 min ago", "3 h ago", "2 days ago". */
     fun ago(ms: Long, now: Long = System.currentTimeMillis()): String {
         val s = ((now - ms) / 1000).coerceAtLeast(0)
