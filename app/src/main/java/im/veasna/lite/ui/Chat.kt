@@ -84,6 +84,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -92,6 +93,7 @@ import androidx.core.content.FileProvider
 import im.veasna.core.ContactView
 import im.veasna.core.GroupView
 import im.veasna.core.MessageView
+import im.veasna.core.StickerView
 import im.veasna.core.StatusView
 import im.veasna.lite.Notifier
 import im.veasna.lite.data.Engine
@@ -122,6 +124,15 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     var confirmDelete by remember { mutableStateOf<MessageView?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var recording by remember { mutableStateOf(false) }
+    // Stickers (PROTOCOL §5.6): the panel, and a pack open in its sheet.
+    var stickers by remember { mutableStateOf(false) }
+    var packSheet by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val sendSticker: (StickerView) -> Unit = { st ->
+        val reply = replyTo
+        replyTo = null
+        if (Stickers.singleEmoji(text) == st.emoji) text = ""
+        scope.launch { attempt({ error = it }) { engine.messenger.sendSticker(rootHex, st, reply?.id); again++ } }
+    }
     val listState = rememberLazyListState()
     val c = contact?.getOrNull() ?: group?.asChat()
     val list = messages?.getOrNull().orEmpty()
@@ -206,7 +217,8 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
                 // An album shows once, at its first item (PROTOCOL §5.2).
                 items(list.filter { it.albumId == 0L || it.albumId == it.id }, key = { it.id }) { m ->
                     val album = if (m.albumId == 0L) emptyList() else list.filter { it.albumId == m.albumId }
-                    Bubble(engine, rootHex, m, list.firstOrNull { it.id == m.replyToId }, group, album, onChanged = { again++ }) { menu = m }
+                    Bubble(engine, rootHex, m, list.firstOrNull { it.id == m.replyToId }, group, album, onChanged = { again++ },
+                        onOpenPack = { st -> packSheet = st.src to st.pack }) { menu = m }
                 }
             }
             if (c?.state == "requested_out") {
@@ -258,9 +270,17 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
                         onCancel = { recording = false },
                         onFailed = { recording = false; error = it },
                     )
-                } else Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
+                } else Column {
+                if (editing == null && c?.state == "approved") StickerSuggestions(engine, text) { st ->
+                    Stickers.noteRecent(context, st)
+                    sendSticker(st)
+                }
+                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
                     IconButton(onClick = { pick.launch(arrayOf("*/*")) }, enabled = editing == null) {
                         Icon(Icons.Filled.AttachFile, contentDescription = "Send a file")
+                    }
+                    IconButton(onClick = { stickers = true }, enabled = editing == null && c?.state == "approved") {
+                        Text("🙂", fontSize = 22.sp, modifier = Modifier.semantics { contentDescription = "Stickers" })
                     }
                     OutlinedTextField(
                         value = text,
@@ -299,8 +319,15 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
                         enabled = text.isNotBlank(),
                     ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = if (editing != null) "Save the change" else "Send") }
                 }
+                }
             }
         }
+    }
+
+    if (stickers) StickerPicker(engine, onPick = { st -> stickers = false; sendSticker(st) },
+        onOpenPack = { s, p -> stickers = false; packSheet = s to p }, onDismiss = { stickers = false })
+    packSheet?.let { (s, p) ->
+        StickerPackSheet(engine, s, p, onSend = if (c?.state == "approved") sendSticker else null, onDismiss = { packSheet = null })
     }
 
     val m = menu
@@ -398,9 +425,28 @@ private fun Bubble(
     group: GroupView?,
     album: List<MessageView>,
     onChanged: () -> Unit,
+    onOpenPack: (StickerView) -> Unit,
     onMenu: () -> Unit,
 ) {
     val t = LocalTokens.current
+    val sticker = m.sticker
+    if (sticker != null && !m.deleted) {
+        // A sticker message (PROTOCOL §5.6): the picture alone, no bubble; its text is the emoji.
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 3.dp),
+            horizontalArrangement = if (m.outgoing) Arrangement.End else Arrangement.Start,
+        ) {
+            Column(horizontalAlignment = Alignment.End) {
+                if (group != null && !m.outgoing) Text(senderName(group, m), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                StickerMessage(engine, sticker, onOpenPack = { onOpenPack(sticker) }, onMenu = onMenu)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(timeOf(m.hlcMs), style = MaterialTheme.typography.labelSmall, color = t.text2)
+                    if (m.outgoing) { Spacer(Modifier.width(4.dp)); StatusTick(m) }
+                }
+            }
+        }
+        return
+    }
     Row(
         Modifier.fillMaxWidth().padding(vertical = 3.dp),
         horizontalArrangement = if (m.outgoing) Arrangement.End else Arrangement.Start,

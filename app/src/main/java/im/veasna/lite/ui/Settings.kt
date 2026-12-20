@@ -210,6 +210,14 @@ fun SettingsScreen(
         }
         SectionTitle("About")
         Text("Veasna Lite ${BuildConfig.VERSION_NAME}. Free software under the MIT licence.", style = MaterialTheme.typography.bodyMedium)
+        // Licences of the built-in sticker packs (PROTOCOL §5.6).
+        val context = androidx.compose.ui.platform.LocalContext.current
+        Stickers.credits(context).forEach { cr ->
+            Text(cr.credit, style = MaterialTheme.typography.bodySmall)
+            if (cr.licenceUrl.isNotEmpty()) TextButton(onClick = {
+                runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(cr.licenceUrl))) }
+            }) { Text("Sticker licence") }
+        }
     }
 }
 
