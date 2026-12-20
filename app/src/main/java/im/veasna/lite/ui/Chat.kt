@@ -126,7 +126,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     var recording by remember { mutableStateOf(false) }
     // Stickers (PROTOCOL §5.6): the panel, and a pack open in its sheet.
     var stickers by remember { mutableStateOf(false) }
-    var packSheet by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var packSheet by remember { mutableStateOf<Triple<String, String, List<String>>?>(null) }
     val sendSticker: (StickerView) -> Unit = { st ->
         val reply = replyTo
         replyTo = null
@@ -218,7 +218,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
                 items(list.filter { it.albumId == 0L || it.albumId == it.id }, key = { it.id }) { m ->
                     val album = if (m.albumId == 0L) emptyList() else list.filter { it.albumId == m.albumId }
                     Bubble(engine, rootHex, m, list.firstOrNull { it.id == m.replyToId }, group, album, onChanged = { again++ },
-                        onOpenPack = { st -> packSheet = st.src to st.pack }) { menu = m }
+                        onOpenPack = { st -> packSheet = Triple(st.src, st.pack, st.relays) }) { menu = m }
                 }
             }
             if (c?.state == "requested_out") {
@@ -325,9 +325,9 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     }
 
     if (stickers) StickerPicker(engine, onPick = { st -> stickers = false; sendSticker(st) },
-        onOpenPack = { s, p -> stickers = false; packSheet = s to p }, onDismiss = { stickers = false })
-    packSheet?.let { (s, p) ->
-        StickerPackSheet(engine, s, p, onSend = if (c?.state == "approved") sendSticker else null, onDismiss = { packSheet = null })
+        onOpenPack = { s, p, r -> stickers = false; packSheet = Triple(s, p, r) }, onDismiss = { stickers = false })
+    packSheet?.let { (s, p, r) ->
+        StickerPackSheet(engine, s, p, r, onSend = if (c?.state == "approved") sendSticker else null, onDismiss = { packSheet = null })
     }
 
     val m = menu

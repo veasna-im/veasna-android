@@ -4,6 +4,7 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 
 ## Unreleased
 
+- Make your own sticker packs: "Make a sticker pack" in the sticker panel. Pick pictures; the app makes each one a 512 px sticker. Give each an emoji and, if you like, search words, then publish. Your relays keep the pack without any server, and anyone you send its stickers to can see them and add the pack. Your packs show in the panel, where you can edit them or take them down. A pack whose stickers were first published by someone else shows ⚠ on them and a note.
 - Stickers: the 🙂 button by the message box opens a sticker panel with your recent and favourite stickers, the built-in Fluent 3D pack and packs you added from a Nokor IM server, with search by word or emoji; long-press a sticker to keep it as a favourite. Typing one emoji alone suggests matching stickers. A sticker shows as a large picture, opens its pack when tapped, and shows its emoji until its file is here and checked. Settings → About lists the pack's licence.
 - No size limit on files any more: a file is read, sent, saved and shared a part at a time, so even a very large one never has to fit in the phone's memory. Files shared into the app from other apps go the same way. Forwarding a file no longer makes a second copy (veasna-core #66).
 - Big files: you can now send files up to 512 MB from a phone (was 64 MB). Files over 32 MB go in parts and carry on from where they stopped; a file on its way shows how many parts are here.

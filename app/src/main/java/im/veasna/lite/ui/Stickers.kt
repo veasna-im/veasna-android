@@ -1,9 +1,13 @@
 package im.veasna.lite.ui
 
 import android.content.Context
+import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -14,6 +18,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -35,8 +42,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,9 +61,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import im.veasna.core.NewStickerView
 import im.veasna.core.StickerView
 import im.veasna.lite.data.Engine
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -69,8 +80,14 @@ object Stickers {
     const val FAV_MAX = 30
 
     data class PackSticker(val id: String, val sha256: String, val size: Long, val w: Int, val h: Int, val emoji: String, val keywords: List<String>)
-    data class Pack(val src: String, val id: String, val title: String, val verified: Boolean, val icon: String, val creator: String?, val stickers: List<PackSticker>) {
+    /** A pack: built-in, from a Main Server, or a P2P pack (§5.6.3) with the relays that keep it and
+     *  the stickers a relay saw first from someone else. */
+    data class Pack(
+        val src: String, val id: String, val title: String, val verified: Boolean, val icon: String, val creator: String?,
+        val stickers: List<PackSticker>, val relays: List<String> = emptyList(), val copied: List<String> = emptyList(),
+    ) {
         val key get() = "$src|$id"
+        val p2p get() = src.startsWith("p2p:")
     }
     data class Credit(val credit: String, val licenceUrl: String)
 
@@ -106,7 +123,8 @@ object Stickers {
     fun builtinPacks(context: Context) = loadBuiltin(context).first
     fun credits(context: Context) = loadBuiltin(context).second
 
-    fun ref(p: Pack, s: PackSticker) = StickerView(p.src, p.id, s.id, s.sha256, s.size.toULong(), s.w.toUInt(), s.h.toUInt(), s.emoji, emptyList())
+    fun ref(p: Pack, s: PackSticker) = StickerView(p.src, p.id, s.id, s.sha256, s.size.toULong(), s.w.toUInt(), s.h.toUInt(), s.emoji,
+        if (p.p2p) p.relays.take(2) else emptyList())
     fun same(a: StickerView, b: StickerView) = a.src == b.src && a.pack == b.pack && a.id == b.id
 
     // ---- lists kept on this phone
@@ -121,7 +139,8 @@ object Stickers {
     private fun stickerJson(list: List<StickerView>) = JSONArray().apply {
         list.forEach { s ->
             put(JSONObject().put("src", s.src).put("pack", s.pack).put("id", s.id).put("sha256", s.sha256)
-                .put("size", s.size.toLong()).put("w", s.w.toInt()).put("h", s.h.toInt()).put("emoji", s.emoji))
+                .put("size", s.size.toLong()).put("w", s.w.toInt()).put("h", s.h.toInt()).put("emoji", s.emoji)
+                .put("relays", JSONArray(s.relays)))
         }
     }.toString()
 
@@ -130,14 +149,14 @@ object Stickers {
         (0 until a.length()).map { i ->
             val o = a.getJSONObject(i)
             StickerView(o.getString("src"), o.getString("pack"), o.getString("id"), o.getString("sha256"),
-                o.getLong("size").toULong(), o.getInt("w").toUInt(), o.getInt("h").toUInt(), o.optString("emoji"), emptyList())
+                o.getLong("size").toULong(), o.getInt("w").toUInt(), o.getInt("h").toUInt(), o.optString("emoji"), strings(o.optJSONArray("relays")))
         }
     }.getOrDefault(emptyList())
 
     private fun packJson(list: List<Pack>) = JSONArray().apply {
         list.forEach { p ->
             put(JSONObject().put("src", p.src).put("id", p.id).put("title", p.title).put("verified", p.verified).put("icon", p.icon)
-                .put("creator", p.creator ?: "").put("stickers", JSONArray().apply {
+                .put("creator", p.creator ?: "").put("relays", JSONArray(p.relays)).put("copied", JSONArray(p.copied)).put("stickers", JSONArray().apply {
                     p.stickers.forEach { s ->
                         put(JSONObject().put("id", s.id).put("sha256", s.sha256).put("size", s.size).put("w", s.w).put("h", s.h)
                             .put("emoji", s.emoji).put("keywords", JSONArray(s.keywords)))
@@ -193,15 +212,41 @@ object Stickers {
             val kw = s.optJSONArray("keywords")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
             PackSticker(sid, sha, s.optLong("size"), s.optInt("w", 512), s.optInt("h", 512), s.optString("emoji"), kw)
         }
+        val p2p = src.startsWith("p2p:")
         return Pack(src, id, o.optString("title").ifEmpty { id }, o.optBoolean("verified"),
-            o.optString("icon").ifEmpty { stickers.firstOrNull()?.id.orEmpty() }, o.optString("creator").ifEmpty { null }, stickers)
+            o.optString("icon").ifEmpty { stickers.firstOrNull()?.id.orEmpty() }, o.optString("creator").ifEmpty { null }, stickers,
+            if (p2p) strings(o.optJSONArray("relays")) else emptyList(), if (p2p) strings(o.optJSONArray("copied")) else emptyList())
     }
 
-    /** A pack's description: built-in, or its public JSON on its server. */
-    suspend fun packOf(c: Context, engine: Engine, src: String, pack: String): Pack? {
+    private fun strings(a: JSONArray?) = a?.let { (0 until it.length()).mapNotNull { i -> it.optString(i).ifEmpty { null } } }.orEmpty()
+
+    /** A pack's description: built-in, one of ours, its public JSON on its server, or a P2P pack
+     *  from the relays its stickers name (signature checked by the engine). */
+    suspend fun packOf(c: Context, engine: Engine, src: String, pack: String, relays: List<String> = emptyList()): Pack? {
         if (src == "builtin") return builtinPacks(c).firstOrNull { it.id == pack }
-        if (!src.startsWith("server:")) return null
-        return runCatching { parsePack(src, JSONObject(engine.messenger.stickerPack(src, pack))) }.getOrNull()
+        mine.firstOrNull { it.src == src && it.id == pack }?.let { return it }
+        if (!src.startsWith("server:") && !src.startsWith("p2p:")) return null
+        return runCatching { parsePack(src, JSONObject(engine.messenger.stickerPackVia(src, pack, relays))) }.getOrNull()
+    }
+
+    // ---- this person's own P2P packs (§5.6.3), kept by the engine
+
+    val mine = mutableStateListOf<Pack>()
+
+    /** Reads our own packs; the engine also hands them to our relays again so they keep them. */
+    suspend fun loadMine(engine: Engine) {
+        val list = runCatching { engine.messenger.myStickerPacks() }.getOrDefault(emptyList())
+            .mapNotNull { t -> runCatching { JSONObject(t).let { parsePack(it.getString("src"), it) } }.getOrNull() }
+        withContext(Dispatchers.Main) { mine.clear(); mine.addAll(list) }
+        if (list.isNotEmpty()) runCatching { engine.messenger.renewStickerPacks() }
+    }
+
+    /** A pack id from a title: lowercase letters, digits and dashes, plus a short random tail. */
+    fun packIdFor(title: String): String {
+        val base = java.text.Normalizer.normalize(title.lowercase(), java.text.Normalizer.Form.NFKD)
+            .replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40).ifEmpty { "pack" }
+        val tail = (1..4).map { "abcdefghijklmnopqrstuvwxyz0123456789".random() }.joinToString("")
+        return "$base-$tail"
     }
 
     fun match(packs: List<Pack>, q: String, limit: Int = 40): List<StickerView> {
@@ -293,10 +338,12 @@ fun StickerSuggestions(engine: Engine, text: String, onPick: (StickerView) -> Un
 /** The sticker panel: search, Recent, Favourites and each pack. Long-press keeps a favourite. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun StickerPicker(engine: Engine, onPick: (StickerView) -> Unit, onOpenPack: (String, String) -> Unit, onDismiss: () -> Unit) {
+fun StickerPicker(engine: Engine, onPick: (StickerView) -> Unit, onOpenPack: (String, String, List<String>) -> Unit, onDismiss: () -> Unit) {
     val c = LocalContext.current
     remember { Stickers.load(c); true }
-    val packs = Stickers.builtinPacks(c) + Stickers.added
+    LaunchedEffect(Unit) { Stickers.loadMine(engine) }
+    var making by remember { mutableStateOf(false) }
+    val packs = Stickers.builtinPacks(c) + Stickers.mine + Stickers.added
     var query by remember { mutableStateOf("") }
     var tab by remember { mutableStateOf(if (Stickers.recent.isNotEmpty()) "recent" else packs.firstOrNull()?.key ?: "recent") }
     val current = packs.firstOrNull { it.key == tab }
@@ -322,7 +369,7 @@ fun StickerPicker(engine: Engine, onPick: (StickerView) -> Unit, onOpenPack: (St
                 current?.let { p ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(p.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        TextButton({ onOpenPack(p.src, p.id) }) { Text("Pack") }
+                        TextButton({ onOpenPack(p.src, p.id, p.relays) }) { Text("Pack") }
                     }
                 }
             }
@@ -353,8 +400,12 @@ fun StickerPicker(engine: Engine, onPick: (StickerView) -> Unit, onOpenPack: (St
                     }
                 }
             }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton({ making = true }) { Text("Make a sticker pack") }
+            }
         }
     }
+    if (making) MakePackSheet(engine, null) { making = false }
 }
 
 @Composable
@@ -371,11 +422,15 @@ private fun Tab(label: String, selected: Boolean, onClick: () -> Unit, content: 
 /** One pack: its stickers (tap to send) and Add / Remove for a pack from a server. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StickerPackSheet(engine: Engine, src: String, pack: String, onSend: ((StickerView) -> Unit)?, onDismiss: () -> Unit) {
+fun StickerPackSheet(
+    engine: Engine, src: String, pack: String, relays: List<String>, onSend: ((StickerView) -> Unit)?, onDismiss: () -> Unit,
+) {
     val c = LocalContext.current
     remember { Stickers.load(c); true }
     var loaded by remember { mutableStateOf(false) }
-    val info by produceState<Stickers.Pack?>(null, src, pack) { value = Stickers.packOf(c, engine, src, pack); loaded = true }
+    var editing by remember { mutableStateOf(false) }
+    val info by produceState<Stickers.Pack?>(null, src, pack) { value = Stickers.packOf(c, engine, src, pack, relays); loaded = true }
+    val isMine = Stickers.mine.any { it.src == src && it.id == pack }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             val p = info
@@ -385,9 +440,17 @@ fun StickerPackSheet(engine: Engine, src: String, pack: String, onSend: ((Sticke
             }
             Text(p.title, style = MaterialTheme.typography.titleLarge)
             Text(
-                if (p.src == "builtin") "Built into the app."
-                else "${p.stickers.size} stickers" + (p.creator?.let { " by @$it" } ?: "") + " · from ${p.src.removePrefix("server:")}" + if (p.verified) ", verified there" else "",
+                when {
+                    p.src == "builtin" -> "Built into the app."
+                    p.p2p -> "${p.stickers.size} stickers · " + if (isMine) "your pack, kept by your relays" else "made by a person, kept by their relays"
+                    else -> "${p.stickers.size} stickers" + (p.creator?.let { " by @$it" } ?: "") + " · from ${p.src.removePrefix("server:")}" + if (p.verified) ", verified there" else ""
+                },
                 style = MaterialTheme.typography.bodySmall,
+            )
+            if (p.copied.isNotEmpty()) Text(
+                (if (p.copied.size == 1) "1 sticker" else "${p.copied.size} stickers") +
+                    " in this pack were first published by someone else (marked ⚠). The pack's maker may have copied them.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp),
             )
             LazyVerticalGrid(GridCells.Adaptive(72.dp), Modifier.fillMaxWidth().heightIn(max = 420.dp).padding(vertical = 8.dp)) {
                 items(p.stickers.size) { i ->
@@ -397,13 +460,159 @@ fun StickerPackSheet(engine: Engine, src: String, pack: String, onSend: ((Sticke
                             if (onSend != null) it.clickable(onClickLabel = "Send sticker ${s.emoji}") { Stickers.noteRecent(c, s); onSend(s); onDismiss() } else it
                         },
                         contentAlignment = Alignment.Center,
-                    ) { StickerImage(engine, s, 60.dp) }
+                    ) {
+                        StickerImage(engine, s, 60.dp)
+                        if (s.id in p.copied) Text("⚠", modifier = Modifier.align(Alignment.BottomStart).padding(2.dp)
+                            .semantics { contentDescription = "First published by someone else" })
+                    }
                 }
             }
-            if (p.src != "builtin") Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            if (isMine) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                OutlinedButton({ editing = true }) { Text("Edit pack") }
+            } else if (p.src != "builtin") Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 if (Stickers.isAdded(p.src, p.id)) OutlinedButton({ Stickers.setAdded(c, p, false) }) { Text("Remove pack") }
                 else Button({ Stickers.setAdded(c, p, true) }) { Text("Add pack") }
             }
         }
     }
+    val p = info
+    if (editing && p != null) MakePackSheet(engine, p) { editing = false; onDismiss() }
+}
+
+private class Draft(val id: String, val webp: ByteArray, emoji: String, keywords: String) {
+    var emoji by mutableStateOf(emoji)
+    var keywords by mutableStateOf(keywords)
+    val bitmap: Bitmap? = BitmapFactory.decodeByteArray(webp, 0, webp.size)
+}
+
+private const val MAX_PACK = 100
+private const val MAX_PICTURE_BYTES = 20 * 1024 * 1024
+
+/**
+ * The sticker maker (PROTOCOL §5.6.3): pick pictures, give each an emoji, publish the pack to your
+ * relays. With [pack], edits one of your packs (publishing a new version) or takes it down.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MakePackSheet(engine: Engine, pack: Stickers.Pack?, onDismiss: () -> Unit) {
+    val c = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var title by remember { mutableStateOf(pack?.title.orEmpty()) }
+    val drafts = remember { mutableStateListOf<Draft>() }
+    var busy by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    var done by remember { mutableStateOf(false) }
+    LaunchedEffect(pack?.key) {
+        if (pack == null) return@LaunchedEffect
+        busy = "Loading your pack…"
+        val list = withContext(Dispatchers.IO) {
+            pack.stickers.mapNotNull { s ->
+                runCatching { java.io.File(engine.messenger.stickerFile(Stickers.ref(pack, s))).readBytes() }.getOrNull()
+                    ?.let { Draft(s.id, it, s.emoji, s.keywords.joinToString(", ")) }
+            }
+        }
+        drafts.clear(); drafts.addAll(list)
+        busy = ""
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PACK)) { uris: List<Uri> ->
+        val room = MAX_PACK - drafts.size
+        if (uris.isEmpty() || room <= 0) return@rememberLauncherForActivityResult
+        error = ""
+        busy = "Making stickers…"
+        scope.launch {
+            var failed = 0
+            var why = ""
+            for (u in uris.take(room)) {
+                val made = runCatching {
+                    val bytes = withContext(Dispatchers.IO) {
+                        c.contentResolver.openInputStream(u)?.use { s ->
+                            val b = s.readNBytesCompat(MAX_PICTURE_BYTES + 1)
+                            if (b.size > MAX_PICTURE_BYTES) throw IllegalStateException("That picture is too big.") else b
+                        } ?: throw IllegalStateException("That picture can't be read.")
+                    }
+                    engine.messenger.makeSticker(bytes)
+                }
+                made.onSuccess { m ->
+                    val used = drafts.map { it.id }.toSet()
+                    var n = drafts.size + 1
+                    while ("s$n" in used) n++
+                    drafts += Draft("s$n", m.webp, "", "")
+                }.onFailure { failed++; why = it.message.orEmpty() }
+            }
+            if (failed > 0) error = "Couldn't use $failed picture${if (failed > 1) "s" else ""}: $why"
+            busy = ""
+        }
+    }
+    val ready = title.isNotBlank() && drafts.isNotEmpty() && drafts.all { it.emoji.isNotBlank() } && busy.isEmpty()
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Text(if (pack == null) "Make a sticker pack" else "Edit your pack", style = MaterialTheme.typography.titleLarge)
+            if (done) {
+                Text("Your pack is published. Anyone you send its stickers to can see them and add the pack.", modifier = Modifier.padding(vertical = 16.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { Button(onDismiss) { Text("Done") } }
+                return@Column
+            }
+            Text(
+                "Pick pictures; each becomes a 512 px sticker. Give each one an emoji. Your relays keep the pack while people use it. Only publish pictures you may share.",
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 4.dp),
+            )
+            OutlinedTextField(title, { title = it.take(64) }, label = { Text("Pack name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(drafts.size, key = { drafts[it].id }) { i ->
+                    val d = drafts[i]
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val b = d.bitmap
+                        if (b != null) Image(b.asImageBitmap(), "Sticker ${i + 1}", Modifier.size(64.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            OutlinedTextField(d.emoji, { d.emoji = it.take(16) }, label = { Text("Emoji") }, singleLine = true,
+                                isError = d.emoji.isBlank(), modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(d.keywords, { d.keywords = it }, label = { Text("Search words (optional)") }, singleLine = true,
+                                modifier = Modifier.fillMaxWidth())
+                        }
+                        TextButton({ drafts.remove(d) }) { Text("Remove") }
+                    }
+                }
+            }
+            Text(busy.ifEmpty { "${drafts.size} of $MAX_PACK stickers" }, style = MaterialTheme.typography.bodySmall)
+            if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                OutlinedButton({ picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    enabled = busy.isEmpty() && drafts.size < MAX_PACK) { Text("Add pictures") }
+                if (pack != null) OutlinedButton({
+                    busy = "Taking the pack down…"
+                    scope.launch {
+                        runCatching { engine.messenger.removeStickerPack(pack.id) }
+                            .onSuccess { Stickers.loadMine(engine); onDismiss() }
+                            .onFailure { error = it.message.orEmpty(); busy = "" }
+                    }
+                }, enabled = busy.isEmpty()) { Text("Take down") }
+                Button({
+                    error = ""
+                    busy = "Publishing to your relays…"
+                    scope.launch {
+                        val list = drafts.map { d ->
+                            NewStickerView(d.id, d.webp, d.emoji.trim(), d.keywords.split(",").map { it.trim() }.filter { it.isNotEmpty() }.take(8))
+                        }
+                        runCatching { engine.messenger.publishStickerPack(pack?.id ?: Stickers.packIdFor(title), title.trim(), list.firstOrNull()?.id.orEmpty(), list) }
+                            .onSuccess { Stickers.loadMine(engine); done = true }
+                            .onFailure { error = it.message.orEmpty() }
+                        busy = ""
+                    }
+                }, enabled = ready) { Text(if (pack == null) "Publish" else "Publish changes") }
+            }
+        }
+    }
+}
+
+/** Reads at most [limit] bytes (InputStream.readNBytes needs API 33). */
+private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(64 * 1024)
+    while (out.size() < limit) {
+        val n = read(buf, 0, minOf(buf.size, limit - out.size()))
+        if (n < 0) break
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
 }
