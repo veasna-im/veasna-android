@@ -142,6 +142,7 @@ fun badgesOf(bits: UInt): List<Badge> {
     if (b and 1 != 0) out += Badge("Tester", "Helps test Veasna before releases.")
     if (b and 2 != 0) out += Badge("Supporter", "Supports the Veasna project.")
     if (b and 4 != 0) out += Badge("Contributor", "Contributed to Veasna's code, design or translations.")
+    if (b and 32 != 0) out += Badge("Early User", "One of the first people to use Veasna.")
     return out
 }
 
