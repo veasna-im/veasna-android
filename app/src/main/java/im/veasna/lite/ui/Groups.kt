@@ -79,6 +79,26 @@ fun memberLine(g: GroupView): String = when {
 }
 
 /** Who wrote a group message: their contact name, else the name they sent. */
+/** The label next to a member's name in a group chat: "owner", "admin", or none. */
+fun roleOf(g: GroupView, rootHex: String): String? = when {
+    g.ownerHex.isNotEmpty() && g.ownerHex == rootHex -> "owner"
+    rootHex in g.admins -> "admin"
+    else -> null
+}
+
+/** A hue (0–359) for a person's name, the same on every device. */
+fun nameHue(rootHex: String): Float {
+    var h = 0
+    for (ch in rootHex.take(16)) h = (h * 31 + ch.code) % 360
+    return h.toFloat()
+}
+
+/** Whether two messages belong to one person's run in a group (same sender, same day, not yours). */
+fun sameRun(a: MessageView?, b: MessageView?): Boolean =
+    a != null && b != null && !a.outgoing && !b.outgoing && a.senderHex == b.senderHex &&
+        java.time.Instant.ofEpochMilli(a.hlcMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate() ==
+        java.time.Instant.ofEpochMilli(b.hlcMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+
 fun senderName(g: GroupView, m: MessageView): String {
     if (m.outgoing) return "You"
     val member = g.members.firstOrNull { it.rootHex == m.senderHex }

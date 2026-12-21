@@ -101,18 +101,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
 
 private val QUICK = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (group: Boolean) -> Unit) {
+fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (group: Boolean) -> Unit, onMember: (rootHex: String) -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val events = changes(engine) { it.contactHex == rootHex || it.kind == "refresh" }
     var again by remember { mutableIntStateOf(0) }
     val tick = events * 100000 + again
     val contact by load(tick) { engine.messenger.contacts().firstOrNull { it.rootHex == rootHex } }
+    // Group members' pictures, for the ones who are your contacts.
+    val memberPicsLoad by load(tick) { engine.messenger.contacts().associate { it.rootHex to it.avatar } }
+    val memberPics = memberPicsLoad?.getOrNull().orEmpty()
     val groupLoad by load(tick) { engine.messenger.groups().firstOrNull { it.uidHex == rootHex } }
     val group = groupLoad?.getOrNull()
     val messages by load(tick) { engine.messenger.messages(rootHex, 500u) }
@@ -215,10 +223,18 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
             if (c?.state == "requested_in") RequestCard(engine, c) {}
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
                 // An album shows once, at its first item (PROTOCOL §5.2).
-                items(list.filter { it.albumId == 0L || it.albumId == it.id }, key = { it.id }) { m ->
+                val shown = list.filter { it.albumId == 0L || it.albumId == it.id }
+                itemsIndexed(shown, key = { _, it -> it.id }) { i, m ->
                     val album = if (m.albumId == 0L) emptyList() else list.filter { it.albumId == m.albumId }
+                    // Groups: the name on the first message of one person's run, their picture beside the last.
+                    val place = if (group != null && !m.outgoing) RunPlace(
+                        first = !sameRun(shown.getOrNull(i - 1), m),
+                        last = !sameRun(m, shown.getOrNull(i + 1)),
+                        picture = memberPics[m.senderHex],
+                    ) else null
                     Bubble(engine, rootHex, m, list.firstOrNull { it.id == m.replyToId }, group, album, onChanged = { again++ },
-                        onOpenPack = { st -> packSheet = Triple(st.src, st.pack, st.relays) }) { menu = m }
+                        onOpenPack = { st -> packSheet = Triple(st.src, st.pack, st.relays) }, place = place,
+                        onMember = { onMember(m.senderHex) }) { menu = m }
                 }
             }
             if (c?.state == "requested_out") {
@@ -426,9 +442,15 @@ private fun Bubble(
     album: List<MessageView>,
     onChanged: () -> Unit,
     onOpenPack: (StickerView) -> Unit,
+    place: RunPlace? = null,
+    onMember: () -> Unit = {},
     onMenu: () -> Unit,
 ) {
     val t = LocalTokens.current
+    val nameColor = if (place != null) {
+        val dark = androidx.compose.foundation.isSystemInDarkTheme()
+        Color.hsv(nameHue(m.senderHex), if (dark) 0.45f else 0.7f, if (dark) 0.9f else 0.55f)
+    } else MaterialTheme.colorScheme.primary
     val sticker = m.sticker
     if (sticker != null && !m.deleted) {
         // A sticker message (PROTOCOL §5.6): the picture alone, no bubble; its text is the emoji.
@@ -437,7 +459,7 @@ private fun Bubble(
             horizontalArrangement = if (m.outgoing) Arrangement.End else Arrangement.Start,
         ) {
             Column(horizontalAlignment = Alignment.End) {
-                if (group != null && !m.outgoing) Text(senderName(group, m), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                if (group != null && place?.first == true) SenderLine(group, m, nameColor, onMember)
                 StickerMessage(engine, sticker, onOpenPack = { onOpenPack(sticker) }, onMenu = onMenu)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(timeOf(m.hlcMs), style = MaterialTheme.typography.labelSmall, color = t.text2)
@@ -450,21 +472,16 @@ private fun Bubble(
     Row(
         Modifier.fillMaxWidth().padding(vertical = 3.dp),
         horizontalArrangement = if (m.outgoing) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Bottom,
     ) {
+        if (group != null && place != null) MemberPicture(engine, group, m, place, onMember)
         Surface(
             color = if (m.outgoing) t.bubbleOut else t.bubbleIn,
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.widthIn(max = 320.dp).combinedClickable(onClick = {}, onLongClick = onMenu, onLongClickLabel = "Message options"),
         ) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                if (group != null && !m.outgoing) {
-                    Text(
-                        senderName(group, m),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(bottom = 2.dp),
-                    )
-                }
+                if (group != null && place?.first == true) SenderLine(group, m, nameColor, onMember)
                 if (reply != null) {
                     Text(
                         preview(reply).removePrefix("You: "),
@@ -675,4 +692,50 @@ private fun ForwardDialog(engine: Engine, m: MessageView, from: String, onDone: 
         },
         dismissButton = { TextButton(onClick = { onDone(null) }) { Text("Cancel") } },
     )
+}
+
+/** Where a group message sits in one person's run, and that person's picture (if a contact). */
+data class RunPlace(val first: Boolean, val last: Boolean, val picture: String?)
+
+/** A group member's name (opens their profile) and their owner or admin label. */
+@Composable
+private fun SenderLine(group: GroupView, m: MessageView, color: Color, onMember: () -> Unit) {
+    val name = senderName(group, m)
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 2.dp)) {
+        Text(
+            name,
+            style = MaterialTheme.typography.labelLarge,
+            color = color,
+            modifier = Modifier.heightIn(min = 24.dp)
+                .clickable(onClickLabel = "Open profile", role = Role.Button) { onMember() }
+                .wrapContentHeight(Alignment.CenterVertically),
+        )
+        roleOf(group, m.senderHex)?.let { role ->
+            Text(
+                role,
+                style = MaterialTheme.typography.labelSmall,
+                color = color,
+                modifier = Modifier.padding(start = 6.dp)
+                    .background(color.copy(alpha = 0.14f), RoundedCornerShape(50))
+                    .padding(horizontal = 7.dp, vertical = 1.dp),
+            )
+        }
+    }
+}
+
+/** The sender's picture beside the last message of their run; an empty space of the same width before. */
+@Composable
+private fun MemberPicture(engine: Engine, group: GroupView, m: MessageView, place: RunPlace, onMember: () -> Unit) {
+    if (place.last) {
+        val name = senderName(group, m)
+        Box(
+            Modifier.size(44.dp).clip(CircleShape)
+                .clickable(onClickLabel = "Open profile", role = Role.Button) { onMember() }
+                .semantics { contentDescription = "$name, open profile" },
+            contentAlignment = Alignment.Center,
+        ) { Avatar(engine, m.senderHex, name, place.picture, 36.dp) }
+    } else {
+        Spacer(Modifier.width(44.dp))
+    }
+    Spacer(Modifier.width(4.dp))
 }
