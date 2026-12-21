@@ -484,7 +484,11 @@ private fun Bubble(
                     }
                     m.voice != null -> VoiceBody(engine, rootHex, m, onPlayed = onChanged)
                     f != null -> FileBody(engine, m)
-                    else -> Text(m.text, style = MaterialTheme.typography.bodyLarge)
+                    else -> {
+                        Text(m.text, style = MaterialTheme.typography.bodyLarge)
+                        val link = remember(m.text) { engine.messenger.firstWebLink(m.text) }
+                        if (link != null) LinkCard(engine, link)
+                    }
                 }
                 if (m.reactions.isNotEmpty()) {
                     Text(
