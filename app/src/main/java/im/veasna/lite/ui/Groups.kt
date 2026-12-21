@@ -59,6 +59,7 @@ fun GroupView.asChat(): ContactView = ContactView(
     avatar = null,
     badges = 0u,
     last = last,
+    mutedUntilMs = mutedUntilMs,
 )
 
 /** Contacts and groups together, newest chat first; requests stay on top. */

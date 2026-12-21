@@ -4,6 +4,7 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 
 ## Unreleased
 
+- Mute a chat: the bell at the top of a chat silences its notifications for 1 hour, 8 hours, 2 days or until you turn them back on; tap it again to Unmute (it says until when). A muted chat shows 🔕 in the list with a grey unread count, and raises no notification. Your other devices (Veasna Lite and Nokor IM) follow.
 - Groups show each person's picture (or first letter) beside their messages, once per run of messages, and their name in their own colour with an owner or admin label. Tap the name or the picture to see their profile (nokor-im/nokor #406).
 - Recording a voice message is easy to see: the red dot blinks and sound bars scroll in as you speak, next to the time. In the player you can drag along the waveform to move through a voice message.
 - Link previews: a message with a web link shows a card with a Preview button. Nothing loads until you press it, so your contact can't tell whether you opened the link. Then the card shows the site, the title, a short description and the page's picture. A YouTube video gets its thumbnail with a play button, and tapping it opens the video. ✕ hides the card (veasna-core #87).
