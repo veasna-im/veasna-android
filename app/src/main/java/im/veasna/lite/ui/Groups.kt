@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import im.veasna.core.ContactView
+import im.veasna.core.GroupMemberView
 import im.veasna.core.GroupView
 import im.veasna.core.MessageView
 import im.veasna.lite.data.Engine
@@ -88,7 +89,8 @@ fun senderName(g: GroupView, m: MessageView): String {
 @Composable
 fun GroupScreen(engine: Engine, uidHex: String?, onBack: () -> Unit, onDone: (String) -> Unit) {
     val scope = rememberCoroutineScope()
-    val group by load(uidHex) { uidHex?.let { engine.messenger.group(it) } }
+    var bump by remember { mutableStateOf(0) }
+    val group by load(uidHex to bump) { uidHex?.let { engine.messenger.group(it) } }
     val contacts by load(Unit) { engine.messenger.contacts().filter { it.state == "approved" } }
     val g = group?.getOrNull()
     var title by remember { mutableStateOf("") }
@@ -97,6 +99,8 @@ fun GroupScreen(engine: Engine, uidHex: String?, onBack: () -> Unit, onDone: (St
     var saved by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
+    // A Make admin, Remove admin, Step down, Take over or Take back waiting for "Yes" (§4.8.7).
+    var ask by remember { mutableStateOf<Ask?>(null) }
     LaunchedEffect(g?.uidHex, g?.updatedMs) {
         if (g != null) {
             title = g.title
@@ -110,6 +114,17 @@ fun GroupScreen(engine: Engine, uidHex: String?, onBack: () -> Unit, onDone: (St
     val full = picked.size + 1 >= MAX_GROUP
     val before = g?.members.orEmpty().filter { !it.me }.map { it.rootHex }.sorted()
     val changed = g == null || title.trim() != g.title || picked.sorted() != before
+    val tools = g?.let {
+        AdminTools(!it.left, it.iAdmin, it.iDisplaced, it.allSupportAdmin, it.allSupportAdminV2, it.admins.size, it.canTakeOver)
+    }
+    // A group with admins is changed by them only; the others see it as it is.
+    val managed = g != null && g.admins.isNotEmpty()
+    val canEdit = !managed || tools?.inCharge == true
+    /** Whether a member's box may be unticked: admins only with v2, someone taken over from never. */
+    fun canUntick(root: String): Boolean {
+        val m = g?.members?.firstOrNull { it.rootHex == root } ?: return true
+        return !managed || tools?.canTakeOut(m.admin, m.displaced) != false
+    }
 
     Scaffold(topBar = { Bar(if (uidHex == null) "New group" else "Group", onBack = onBack) }) { pad ->
         if (g?.left == true) {
@@ -132,7 +147,8 @@ fun GroupScreen(engine: Engine, uidHex: String?, onBack: () -> Unit, onDone: (St
                 if (g != null) Text(memberLine(g), style = MaterialTheme.typography.bodyMedium, color = LocalTokens.current.text2, modifier = Modifier.padding(top = 4.dp))
                 SectionTitle("People")
                 Text(
-                    "Up to $MAX_GROUP people, you included. Everyone in the group can add and remove people. " +
+                    "Up to $MAX_GROUP people, you included. " +
+                        (if (managed) "Its admins add and remove people. " else "Everyone in the group can add and remove people. ") +
                         "Messages go straight to each person's phone or computer, so they arrive when both of you are online.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = LocalTokens.current.text2,
@@ -140,13 +156,13 @@ fun GroupScreen(engine: Engine, uidHex: String?, onBack: () -> Unit, onDone: (St
                 if (friends.isEmpty() && contacts != null) Text("Add contacts first, then make a group with them.", modifier = Modifier.padding(vertical = 8.dp))
             }
             items(friends, key = { it.rootHex }) { c ->
-                PickRow(engine, c.rootHex, c.name, c.avatar, null, c.rootHex in picked, enabled = c.rootHex in picked || !full) {
+                PickRow(engine, c.rootHex, c.name, c.avatar, null, c.rootHex in picked, enabled = canEdit && (if (c.rootHex in picked) canUntick(c.rootHex) else !full)) {
                     saved = ""
                     if (c.rootHex in picked) picked.remove(c.rootHex) else picked.add(c.rootHex)
                 }
             }
             items(strangers, key = { "s" + it.rootHex }) { m ->
-                PickRow(engine, m.rootHex, m.name.ifBlank { "Someone" }, null, "Not one of your contacts", m.rootHex in picked, enabled = true) {
+                PickRow(engine, m.rootHex, m.name.ifBlank { "Someone" }, null, "Not one of your contacts", m.rootHex in picked, enabled = canEdit && (m.rootHex !in picked || canUntick(m.rootHex))) {
                     saved = ""
                     if (m.rootHex in picked) picked.remove(m.rootHex) else picked.add(m.rootHex)
                 }
@@ -155,7 +171,7 @@ fun GroupScreen(engine: Engine, uidHex: String?, onBack: () -> Unit, onDone: (St
                 if (full) Text("The group is full.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
                 ErrorText(error)
                 if (saved.isNotEmpty()) Text(saved, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 4.dp))
-                Button(
+                if (canEdit) Button(
                     enabled = !busy && changed,
                     onClick = {
                         error = null
@@ -194,6 +210,7 @@ fun GroupScreen(engine: Engine, uidHex: String?, onBack: () -> Unit, onDone: (St
                         },
                     )
                 }
+                if (g != null && tools != null) AdminsSection(engine, g, tools) { ask = it }
                 if (g != null) {
                     SectionTitle("Leave")
                     Text("The others get a new key without you. The messages stay on this phone.", style = MaterialTheme.typography.bodyMedium, color = LocalTokens.current.text2)
@@ -204,6 +221,22 @@ fun GroupScreen(engine: Engine, uidHex: String?, onBack: () -> Unit, onDone: (St
                 Spacer(Modifier.heightIn(min = 32.dp))
             }
         }
+    }
+    ask?.let { q ->
+        AlertDialog(
+            onDismissRequest = { ask = null },
+            title = { Text(q.title) },
+            text = { Text(q.text) },
+            confirmButton = {
+                TextButton(onClick = {
+                    ask = null
+                    scope.launch {
+                        attempt({ error = it }) { q.run(); saved = q.done; bump++ }
+                    }
+                }) { Text(q.yes) }
+            },
+            dismissButton = { TextButton(onClick = { ask = null }) { Text("Cancel") } },
+        )
     }
     if (confirmLeave && g != null) {
         AlertDialog(
@@ -248,6 +281,74 @@ private fun PickRow(
         Column {
             Text(name.ifBlank { "Unnamed" }, style = MaterialTheme.typography.bodyLarge)
             if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = LocalTokens.current.text2)
+        }
+    }
+}
+
+/** A change to the group's admins, asked first: the question, the button, what it does and what to say after. */
+class Ask(val title: String, val text: String, val yes: String, val done: String, val run: suspend () -> Unit)
+
+/** "Admins": who they are, and what this account may do about it (PROTOCOL §4.8.7, §4.8.7.1). */
+@Composable
+private fun AdminsSection(engine: Engine, g: GroupView, tools: AdminTools, ask: (Ask) -> Unit) {
+    val m = engine.messenger
+    SectionTitle("Admins")
+    if (g.notice.isNotBlank()) Text(g.notice, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 4.dp))
+    if (g.admins.isEmpty()) {
+        Text("This group has no admin yet. Any member can take it over.", style = MaterialTheme.typography.bodyMedium, color = LocalTokens.current.text2)
+        if (!g.allSupportAdmin) Text("Taking it over waits until everyone in the group has updated their app.", style = MaterialTheme.typography.bodyMedium, color = LocalTokens.current.text2)
+        if (tools.claim) OutlinedButton(onClick = {
+            ask(Ask("Take over this group?", "You become its admin: from then on, only an admin changes it.", "Become admin", "You're the admin of this group now.") { m.claimGroupAdmin(g.uidHex) })
+        }, modifier = Modifier.padding(vertical = 8.dp).heightIn(min = 48.dp)) { Text("Become admin") }
+        return
+    }
+    if (tools.takeBack) {
+        val by = g.members.filter { it.admin && !it.me }.joinToString(", ") { it.name.ifBlank { "Someone" } }.ifBlank { "Someone" }
+        Text("$by took over this group while you were away.", style = MaterialTheme.typography.bodyMedium)
+        OutlinedButton(onClick = {
+            ask(Ask("Take this group back?", "The admins from before the takeover are the admins again.", "Take back", "You're an admin of this group again.") { m.takeBackGroup(g.uidHex) })
+        }, modifier = Modifier.padding(vertical = 8.dp).heightIn(min = 48.dp)) { Text("Take back") }
+    }
+    if (tools.takeOver) {
+        Text("No admin of this group has been active for 30 days. You can take it over; they can take it back when they return.", style = MaterialTheme.typography.bodyMedium, color = LocalTokens.current.text2)
+        OutlinedButton(onClick = {
+            ask(Ask("Take over this group?", "No admin has been active for 30 days. You become its admin. If they come back, they can take it back.", "Take over", "You're the admin of this group now.") { m.takeOverGroup(g.uidHex) })
+        }, modifier = Modifier.padding(vertical = 8.dp).heightIn(min = 48.dp)) { Text("Take over") }
+    }
+    if (!g.allSupportAdminV2 && tools.inCharge) Text(
+        "Remove admin and Step down appear once everyone in the group has updated their app.",
+        style = MaterialTheme.typography.bodySmall, color = LocalTokens.current.text2,
+    )
+    g.members.sortedByDescending { it.admin }.forEach { p -> AdminRow(engine, g, p, tools, ask) }
+    if (tools.stepDown) OutlinedButton(onClick = {
+        val me = g.members.first { it.me }.rootHex
+        ask(Ask("Step down as admin?", "You stay in the group as a member. Another admin can make you admin again.", "Step down", "You're no longer an admin.") { m.removeGroupAdmin(g.uidHex, me) })
+    }, modifier = Modifier.padding(vertical = 8.dp).heightIn(min = 48.dp)) { Text("Step down as admin") }
+}
+
+@Composable
+private fun AdminRow(engine: Engine, g: GroupView, p: GroupMemberView, tools: AdminTools, ask: (Ask) -> Unit) {
+    val m = engine.messenger
+    val name = if (p.me) "You" else p.name.ifBlank { "Someone" }
+    val label = when {
+        p.admin -> "admin"
+        p.displaced -> "admin before a takeover"
+        else -> null
+    }
+    val action = tools.member(p.me, p.admin)
+    if (label == null && action == null) return
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge)
+            if (label != null) Text(label, style = MaterialTheme.typography.bodySmall, color = LocalTokens.current.text2)
+        }
+        when (action) {
+            "make" -> TextButton(onClick = {
+                ask(Ask("Make $name an admin?", "Admins rename the group, add and remove people, and make or remove admins. The group always keeps one admin.", "Make admin", "$name is an admin now.") { m.makeGroupAdmins(g.uidHex, listOf(p.rootHex)) })
+            }) { Text("Make admin") }
+            "remove" -> TextButton(onClick = {
+                ask(Ask("Remove $name as admin?", "They stay in the group as a member.", "Remove admin", "$name is no longer an admin.") { m.removeGroupAdmin(g.uidHex, p.rootHex) })
+            }) { Text("Remove admin") }
         }
     }
 }
