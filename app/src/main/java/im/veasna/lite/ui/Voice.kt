@@ -6,6 +6,11 @@ import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.SystemClock
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,7 +34,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,12 +43,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -59,6 +65,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.core.content.edit
 import im.veasna.core.MessageView
@@ -140,6 +147,8 @@ fun RecordBar(
     var rec by remember { mutableStateOf<VoiceRecording?>(null) }
     var elapsed by remember { mutableLongStateOf(0L) }
     var level by remember { mutableFloatStateOf(0f) }
+    // Newest last: the strip scrolls in from the right, one bar every 100 ms.
+    val strip = remember { mutableStateListOf<Float>() }
     DisposableEffect(Unit) {
         rec = runCatching { VoiceRecording(context) }.getOrElse {
             onFailed("The microphone can't be used right now. Try again in a moment.")
@@ -149,8 +158,13 @@ fun RecordBar(
     }
     LaunchedEffect(rec) {
         val r = rec ?: return@LaunchedEffect
+        var ticks = 0
         while (true) {
             level = r.sample()
+            if (ticks++ % 2 == 0) {
+                strip.add(stripHeight(level))
+                while (strip.size > STRIP_BARS) strip.removeAt(0)
+            }
             elapsed = SystemClock.elapsedRealtime() - r.startedAt
             if (elapsed >= 60 * 60 * 1000L) break
             delay(50)
@@ -173,20 +187,39 @@ fun RecordBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.size(12.dp).background(t.danger, CircleShape))
+        val pulse by rememberInfiniteTransition(label = "recording").animateFloat(
+            initialValue = 1f,
+            targetValue = 0.35f,
+            animationSpec = infiniteRepeatable(tween(600), RepeatMode.Reverse),
+            label = "dot",
+        )
+        Box(Modifier.size(12.dp).alpha(pulse).background(t.danger, CircleShape))
         Text(
             clock(elapsed),
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite; stateDescription = "Recording" },
         )
-        LinearProgressIndicator(
-            progress = { (level * 2f).coerceIn(0f, 1f) },
-            modifier = Modifier.weight(1f).height(8.dp).semantics { contentDescription = "Microphone level" },
-        )
+        val barColor = MaterialTheme.colorScheme.primary
+        Canvas(Modifier.weight(1f).height(28.dp).semantics { contentDescription = "Microphone level" }) {
+            val w = 3.dp.toPx()
+            val gap = 2.dp.toPx()
+            var x = size.width - w
+            for (i in strip.indices.reversed()) {
+                if (x < 0f) break
+                val h = max(w, strip[i] * size.height)
+                drawRoundRect(barColor, Offset(x, (size.height - h) / 2), Size(w, h), CornerRadius(w / 2))
+                x -= w + gap
+            }
+        }
         TextButton(onClick = { done(false) }) { Text("Cancel", color = t.danger) }
         Button(onClick = { done(true) }, enabled = rec != null) { Text("Send") }
     }
 }
+
+private const val STRIP_BARS = 48
+
+/** A loudness reading (0..1, speech is quiet on this scale) as a bar height 0..1. */
+internal fun stripHeight(level: Float): Float = if (level <= 0f) 0f else kotlin.math.sqrt(level * 2f).coerceIn(0f, 1f)
 
 /** Plays one voice message at a time in the whole app. */
 private object Playing {
@@ -305,6 +338,9 @@ fun VoiceBody(engine: Engine, rootHex: String, m: MessageView, onPlayed: () -> U
                     .weight(1f)
                     .height(32.dp)
                     .pointerInput(available) { if (available) detectTapGestures { seek(it.x / size.width) } }
+                    .pointerInput(available) {
+                        if (available) detectHorizontalDragGestures { c, _ -> seek(c.position.x / size.width) }
+                    }
                     .semantics {
                         contentDescription = "Position in the voice message"
                         stateDescription = "${clock(pos)} of ${clock(length)}"

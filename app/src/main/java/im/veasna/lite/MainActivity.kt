@@ -224,7 +224,7 @@ private fun Nav(engine: Engine, open: Boolean, pending: androidx.compose.runtime
             val hex = e.arguments?.getString("hex") ?: ""
             ChatScreen(engine, hex, onBack = { nav.popBackStack() }, onPerson = { group ->
                 nav.navigate(if (group) "group/$hex" else "person/$hex")
-            })
+            }, onMember = { member -> nav.navigate("person/$member") })
         }
         composable("group-new") {
             GroupScreen(engine, null, onBack = { nav.popBackStack() }) { uid ->
