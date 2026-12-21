@@ -8,44 +8,46 @@ import org.junit.Test
 class AdminToolsTest {
     private fun tools(
         iAdmin: Boolean = true,
-        iDisplaced: Boolean = false,
+        iOwner: Boolean = true,
         v2: Boolean = true,
         admins: Int = 2,
-        canTakeOver: Boolean = false,
+        canClaimBack: Boolean = false,
+        handOnLocked: Boolean = false,
+        prevOwner: String = "",
         live: Boolean = true,
-    ) = AdminTools(live, iAdmin, iDisplaced, allSupport = true, v2 = v2, adminCount = admins, canTakeOver = canTakeOver)
+    ) = AdminTools(live, iAdmin, iOwner, allSupport = true, v2 = v2, adminCount = admins, canClaimBack = canClaimBack, handOnLocked = handOnLocked, prevOwner = prevOwner)
 
-    @Test fun removeAdminAndStepDownWaitForEveryApp() {
-        assertEquals("remove", tools().member(me = false, admin = true))
-        assertEquals("make", tools().member(me = false, admin = false))
-        assertTrue(tools().stepDown)
+    @Test fun onlyTheOwnerRemovesAdminsOnceEveryAppSupportsIt() {
+        assertEquals("remove", tools().member(me = false, admin = true, isOwner = false, root = "bb"))
+        assertEquals("make", tools().member(me = false, admin = false, isOwner = false, root = "cc"))
+        assertTrue(tools().makeOwner(me = false))
+        assertFalse(tools().stepDown)
         val old = tools(v2 = false)
-        assertEquals(null, old.member(me = false, admin = true))
-        assertFalse(old.stepDown)
-        assertFalse(old.canTakeOut(admin = true, displaced = false))
+        assertEquals(null, old.member(me = false, admin = true, isOwner = false, root = "bb"))
+        assertFalse(old.makeOwner(me = false))
+        assertFalse(old.canTakeOut(admin = true, isOwner = false, root = "bb"))
     }
 
-    @Test fun theLastAdminStays() {
-        assertFalse(tools(admins = 1).stepDown)
-        assertFalse(tools(admins = 1).canTakeOut(admin = true, displaced = false))
+    @Test fun anAdminWhoIsNotTheOwnerRemovesNoAdmin() {
+        val bob = tools(iOwner = false)
+        assertEquals(null, bob.member(me = false, admin = true, isOwner = true, root = "aa"))
+        assertFalse(bob.canTakeOut(admin = true, isOwner = true, root = "aa"))
+        assertTrue(bob.canTakeOut(admin = false, isOwner = false, root = "cc"))
+        assertFalse(bob.makeOwner(me = false))
+        assertTrue(bob.stepDown)
     }
 
-    @Test fun takeOverAndTakeBack() {
-        val member = tools(iAdmin = false, admins = 1, canTakeOver = true)
-        assertTrue(member.takeOver)
-        assertFalse(member.inCharge)
-        assertFalse(tools(iAdmin = false, admins = 1, canTakeOver = true, v2 = false).takeOver)
-        val away = tools(iAdmin = false, iDisplaced = true, admins = 1)
-        assertTrue(away.takeBack)
-        assertTrue(away.inCharge)
-    }
-
-    @Test fun someoneTakenOverFromCantBeTakenOut() {
-        assertFalse(tools().canTakeOut(admin = false, displaced = true))
+    @Test fun afterTheMembersReplacedTheOwner() {
+        val made = tools(handOnLocked = true, prevOwner = "bb")
+        assertFalse(made.makeOwner(me = false))
+        assertEquals(null, made.member(me = false, admin = true, isOwner = false, root = "bb"))
+        assertFalse(made.canTakeOut(admin = true, isOwner = false, root = "bb"))
+        assertTrue(tools(iOwner = false, canClaimBack = true).claimBack)
+        assertFalse(tools(iOwner = false, canClaimBack = true, v2 = false).claimBack)
     }
 
     @Test fun nothingAfterLeaving() {
-        val gone = tools(live = false, canTakeOver = true)
-        assertFalse(gone.inCharge || gone.stepDown || gone.takeOver || gone.takeBack)
+        val gone = tools(live = false, canClaimBack = true)
+        assertFalse(gone.inCharge || gone.stepDown || gone.claimBack || gone.makeOwner(me = false))
     }
 }

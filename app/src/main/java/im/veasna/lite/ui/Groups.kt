@@ -99,7 +99,7 @@ fun GroupScreen(engine: Engine, uidHex: String?, onBack: () -> Unit, onDone: (St
     var saved by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
-    // A Make admin, Remove admin, Step down, Take over or Take back waiting for "Yes" (§4.8.7).
+    // A Make admin, Remove admin, Step down, Make owner or Claim back waiting for "Yes" (§4.8.7).
     var ask by remember { mutableStateOf<Ask?>(null) }
     LaunchedEffect(g?.uidHex, g?.updatedMs) {
         if (g != null) {
@@ -115,15 +115,18 @@ fun GroupScreen(engine: Engine, uidHex: String?, onBack: () -> Unit, onDone: (St
     val before = g?.members.orEmpty().filter { !it.me }.map { it.rootHex }.sorted()
     val changed = g == null || title.trim() != g.title || picked.sorted() != before
     val tools = g?.let {
-        AdminTools(!it.left, it.iAdmin, it.iDisplaced, it.allSupportAdmin, it.allSupportAdminV2, it.admins.size, it.canTakeOver)
+        AdminTools(
+            !it.left, it.iAdmin, it.iOwner, it.allSupportAdmin, it.allSupportAdminV2, it.admins.size,
+            it.canClaimBack, it.successionUntilMs > 0, it.prevOwnerHex,
+        )
     }
     // A group with admins is changed by them only; the others see it as it is.
     val managed = g != null && g.admins.isNotEmpty()
     val canEdit = !managed || tools?.inCharge == true
-    /** Whether a member's box may be unticked: admins only with v2, someone taken over from never. */
+    /** Whether a member's box may be unticked: admins only by the owner with v2, the owner never. */
     fun canUntick(root: String): Boolean {
         val m = g?.members?.firstOrNull { it.rootHex == root } ?: return true
-        return !managed || tools?.canTakeOut(m.admin, m.displaced) != false
+        return !managed || tools?.canTakeOut(m.admin, m.owner, m.rootHex) != false
     }
 
     Scaffold(topBar = { Bar(if (uidHex == null) "New group" else "Group", onBack = onBack) }) { pad ->
@@ -302,27 +305,30 @@ private fun AdminsSection(engine: Engine, g: GroupView, tools: AdminTools, ask: 
         }, modifier = Modifier.padding(vertical = 8.dp).heightIn(min = 48.dp)) { Text("Become admin") }
         return
     }
-    if (tools.takeBack) {
-        val by = g.members.filter { it.admin && !it.me }.joinToString(", ") { it.name.ifBlank { "Someone" } }.ifBlank { "Someone" }
-        Text("$by took over this group while you were away.", style = MaterialTheme.typography.bodyMedium)
+    fun nameOf(root: String) = g.members.firstOrNull { it.rootHex == root }?.let { if (it.me) "You" else it.name.ifBlank { "Someone" } } ?: "Someone"
+    if (tools.claimBack) {
+        val until = java.text.DateFormat.getDateInstance().format(java.util.Date(g.successionUntilMs))
+        Text("While you were away, the members made ${nameOf(g.ownerHex)} the owner. You can claim the group back until $until; they stay an admin.", style = MaterialTheme.typography.bodyMedium)
         OutlinedButton(onClick = {
-            ask(Ask("Take this group back?", "The admins from before the takeover are the admins again.", "Take back", "You're an admin of this group again.") { m.takeBackGroup(g.uidHex) })
-        }, modifier = Modifier.padding(vertical = 8.dp).heightIn(min = 48.dp)) { Text("Take back") }
+            ask(Ask("Claim this group back?", "You become its owner again. The owner the members chose stays an admin.", "Claim back", "You own this group again.") { m.claimGroupBack(g.uidHex) })
+        }, modifier = Modifier.padding(vertical = 8.dp).heightIn(min = 48.dp)) { Text("Claim back") }
     }
-    if (tools.takeOver) {
-        Text("No admin of this group has been active for 30 days. You can take it over; they can take it back when they return.", style = MaterialTheme.typography.bodyMedium, color = LocalTokens.current.text2)
-        OutlinedButton(onClick = {
-            ask(Ask("Take over this group?", "No admin has been active for 30 days. You become its admin. If they come back, they can take it back.", "Take over", "You're the admin of this group now.") { m.takeOverGroup(g.uidHex) })
-        }, modifier = Modifier.padding(vertical = 8.dp).heightIn(min = 48.dp)) { Text("Take over") }
+    if (g.ownerAway && !g.left) {
+        val others = g.members.filter { it.rootHex != g.ownerHex }.sortedBy { it.joined }
+        val next = others.firstOrNull { it.admin } ?: others.firstOrNull()
+        Text(
+            "${nameOf(g.ownerHex)} hasn't been heard from for 30 days. The members' apps are agreeing to make ${next?.let { nameOf(it.rootHex) } ?: "someone"} the owner. Two thirds of the members must agree.",
+            style = MaterialTheme.typography.bodyMedium, color = LocalTokens.current.text2,
+        )
     }
     if (!g.allSupportAdminV2 && tools.inCharge) Text(
-        "Remove admin and Step down appear once everyone in the group has updated their app.",
+        "Remove admin, Step down and Make owner appear once everyone in the group has updated their app.",
         style = MaterialTheme.typography.bodySmall, color = LocalTokens.current.text2,
     )
     g.members.sortedByDescending { it.admin }.forEach { p -> AdminRow(engine, g, p, tools, ask) }
     if (tools.stepDown) OutlinedButton(onClick = {
         val me = g.members.first { it.me }.rootHex
-        ask(Ask("Step down as admin?", "You stay in the group as a member. Another admin can make you admin again.", "Step down", "You're no longer an admin.") { m.removeGroupAdmin(g.uidHex, me) })
+        ask(Ask("Step down as admin?", "You stay in the group as a member. An admin can make you admin again.", "Step down", "You're no longer an admin.") { m.removeGroupAdmin(g.uidHex, me) })
     }, modifier = Modifier.padding(vertical = 8.dp).heightIn(min = 48.dp)) { Text("Step down as admin") }
 }
 
@@ -331,12 +337,13 @@ private fun AdminRow(engine: Engine, g: GroupView, p: GroupMemberView, tools: Ad
     val m = engine.messenger
     val name = if (p.me) "You" else p.name.ifBlank { "Someone" }
     val label = when {
+        p.owner -> "owner"
         p.admin -> "admin"
-        p.displaced -> "admin before a takeover"
         else -> null
     }
-    val action = tools.member(p.me, p.admin)
-    if (label == null && action == null) return
+    val action = tools.member(p.me, p.admin, p.owner, p.rootHex)
+    val owner = tools.makeOwner(p.me)
+    if (label == null && action == null && !owner) return
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.bodyLarge)
@@ -344,11 +351,14 @@ private fun AdminRow(engine: Engine, g: GroupView, p: GroupMemberView, tools: Ad
         }
         when (action) {
             "make" -> TextButton(onClick = {
-                ask(Ask("Make $name an admin?", "Admins rename the group, add and remove people, and make or remove admins. The group always keeps one admin.", "Make admin", "$name is an admin now.") { m.makeGroupAdmins(g.uidHex, listOf(p.rootHex)) })
+                ask(Ask("Make $name an admin?", "Admins rename the group, add and remove people, and make admins. Only the owner removes admins.", "Make admin", "$name is an admin now.") { m.makeGroupAdmins(g.uidHex, listOf(p.rootHex)) })
             }) { Text("Make admin") }
             "remove" -> TextButton(onClick = {
                 ask(Ask("Remove $name as admin?", "They stay in the group as a member.", "Remove admin", "$name is no longer an admin.") { m.removeGroupAdmin(g.uidHex, p.rootHex) })
             }) { Text("Remove admin") }
         }
+        if (owner) TextButton(onClick = {
+            ask(Ask("Make $name the owner?", "They become an admin too, and only they can remove admins. You stay an admin.", "Make owner", "$name owns this group now.") { m.makeGroupOwner(g.uidHex, p.rootHex) })
+        }) { Text("Make owner") }
     }
 }
