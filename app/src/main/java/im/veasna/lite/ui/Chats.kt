@@ -171,12 +171,14 @@ fun ChatRow(engine: Engine, c: ContactView, group: GroupView? = null, onClick: (
         else -> preview(c.last)
     }
     val unread = c.unread.toInt()
+    val muted = isMuted(c.mutedUntilMs)
     val time = c.last?.hlcMs?.let { timeOf(it) } ?: ""
     Row(
         Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp)
             .clearAndSetSemantics {
                 contentDescription = buildString {
                     append(c.name)
+                    if (muted) append(", muted")
                     if (unread > 0) append(", $unread unread")
                     if (line.isNotEmpty()) append(". $line")
                     if (time.isNotEmpty()) append(". $time")
@@ -188,7 +190,12 @@ fun ChatRow(engine: Engine, c: ContactView, group: GroupView? = null, onClick: (
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { NameWithCheck(c.name, c.badges) }
+                Box(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        NameWithCheck(c.name, c.badges)
+                        if (muted) Text(" 🔕", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
                 Text(time, style = MaterialTheme.typography.bodySmall, color = LocalTokens.current.text2)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -203,12 +210,15 @@ fun ChatRow(engine: Engine, c: ContactView, group: GroupView? = null, onClick: (
                 )
                 if (unread > 0) {
                     Box(
-                        Modifier.padding(start = 8.dp).size(24.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
+                        Modifier.padding(start = 8.dp).size(24.dp).background(
+                            if (muted) LocalTokens.current.text2 else MaterialTheme.colorScheme.primary,
+                            CircleShape,
+                        ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             if (unread > 99) "99+" else unread.toString(),
-                            color = MaterialTheme.colorScheme.onPrimary,
+                            color = if (muted) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onPrimary,
                             style = MaterialTheme.typography.labelSmall,
                         )
                     }

@@ -208,6 +208,12 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
+                actions = {
+                    // PROTOCOL §7.1.2: mute or unmute this chat's notifications.
+                    if (c?.state == "approved" && group?.left != true) MuteAction(c.mutedUntilMs) { until ->
+                        scope.launch { attempt({ error = it }) { engine.messenger.setMute(rootHex, until); again++ } }
+                    }
+                },
             )
         },
     ) { pad ->
