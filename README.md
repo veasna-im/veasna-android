@@ -28,9 +28,10 @@ cargo install cargo-ndk
 ./gradlew assembleDebug
 ```
 
-The first signed relay list comes from the build: set `VEASNA_RELAY_LIST_URLS` (comma-separated
-https URLs) or `veasna.relayListUrls` in `local.properties`. Without it the app still works on the
-local network and with relays typed in Settings → Network.
+A build needs no relay setup: the engine has the current signed relay list built in, fetches newer
+ones by itself, and uses the public iroh relays when none of those relays can be reached. To name
+more places to fetch the list from, set `VEASNA_RELAY_LIST_URLS` (comma-separated
+https URLs) or `veasna.relayListUrls` in `local.properties`.
 
 `VEASNA_BUILD_DIR` moves all build output (engine and app) elsewhere, for example to a larger disk.
 
