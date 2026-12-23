@@ -4,6 +4,7 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 
 ## Unreleased
 
+- Pairing with a code connects you both at once: no more waiting for the other person to approve (veasna-core #92). If a contact is stuck on waiting, pair again with a new code.
 - Builds from source connect right away, with no relay setup: the current relay list is built in, and the public iroh relays step in when none of those relays can be reached (veasna-core #90). A device can be linked in any build.
 - Early Bird badge now shows for the people who have it: the app uses veasna-core with badge bit 5 (veasna-core #88). An Early Bird badge alone does not let someone endorse others.
 - Mute a chat: the bell at the top of a chat silences its notifications for 1 hour, 8 hours, 2 days or until you turn them back on; tap it again to Unmute (it says until when). A muted chat shows 🔕 in the list with a grey unread count, and raises no notification. Your other devices (Veasna Lite and Nokor IM) follow.
