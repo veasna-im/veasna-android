@@ -4,16 +4,34 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 
 ## Unreleased
 
-- Pairing with a code connects you both at once: no more waiting for the other person to approve (veasna-core #92). If a contact is stuck on waiting, pair again with a new code.
-- Builds from source connect right away, with no relay setup: the current relay list is built in, and the public iroh relays step in when none of those relays can be reached (veasna-core #90). A device can be linked in any build.
+## 0.0.29
+
+### Improved
+
+- **Pairing with a code connects you both at once.** Nobody has to approve afterwards. If a contact is stuck on "waiting", pair again with a new code (veasna-core #92).
+- **You stay connected when your relays are down.** After about a minute without a working relay, the app switches to the public iroh relays, and goes back once one of yours works again. Messages stay end-to-end encrypted. While you are on a public relay, its operator can see which devices connect and when. Public relays don't hold messages for people who are offline, and pairing codes don't work there (veasna-core #90).
+- **Builds from source connect right away**, with no relay setup, and can link a device (veasna-core #90).
+
+### Contributors
+
+- @inmean
+
+## 0.0.25 — 2026-12-21
+
 - Early Bird badge now shows for the people who have it: the app uses veasna-core with badge bit 5 (veasna-core #88). An Early Bird badge alone does not let someone endorse others.
 - Mute a chat: the bell at the top of a chat silences its notifications for 1 hour, 8 hours, 2 days or until you turn them back on; tap it again to Unmute (it says until when). A muted chat shows 🔕 in the list with a grey unread count, and raises no notification. Your other devices (Veasna Lite and Nokor IM) follow.
 - Groups show each person's picture (or first letter) beside their messages, once per run of messages, and their name in their own colour with an owner or admin label. Tap the name or the picture to see their profile (nokor-im/nokor #406).
 - Recording a voice message is easy to see: the red dot blinks and sound bars scroll in as you speak, next to the time. In the player you can drag along the waveform to move through a voice message.
 - Link previews: a message with a web link shows a card with a Preview button. Nothing loads until you press it, so your contact can't tell whether you opened the link. Then the card shows the site, the title, a short description and the page's picture. A YouTube video gets its thumbnail with a play button, and tapping it opens the video. ✕ hides the card (veasna-core #87).
 - Group admins: a group's Admins section shows its owner and admins. Each group has one owner (the earliest admin unless the owner hands it on): only the owner removes admins or makes someone else owner; admins rename, add and remove people, make admins and step down, each asked first. A group with no admin can be taken over by any member. When the owner has been away for 30 days, the members' apps agree by themselves to make the next admin (or the earliest member) owner, two thirds needed; the old owner can claim the group back within 6 months and the one the members chose stays an admin. These wait until everyone in the group has updated their app (veasna-core #83, #84, #85).
+
+## 0.0.17 — 2026-12-20
+
 - Make your own sticker packs: "Make a sticker pack" in the sticker panel. Pick pictures; the app makes each one a 512 px sticker. Give each an emoji and, if you like, search words, then publish. Your relays keep the pack without any server, and anyone you send its stickers to can see them and add the pack. Your packs show in the panel, where you can edit them or take them down. A pack whose stickers were first published by someone else shows ⚠ on them and a note.
 - Stickers: the 🙂 button by the message box opens a sticker panel with your recent and favourite stickers, the built-in Fluent 3D pack and packs you added from a Nokor IM server, with search by word or emoji; long-press a sticker to keep it as a favourite. Typing one emoji alone suggests matching stickers. A sticker shows as a large picture, opens its pack when tapped, and shows its emoji until its file is here and checked. Settings → About lists the pack's licence.
+
+## 0.0.1 test builds — up to 2026-12-15
+
 - No size limit on files any more: a file is read, sent, saved and shared a part at a time, so even a very large one never has to fit in the phone's memory. Files shared into the app from other apps go the same way. Forwarding a file no longer makes a second copy (veasna-core #66).
 - Big files: you can now send files up to 512 MB from a phone (was 64 MB). Files over 32 MB go in parts and carry on from where they stopped; a file on its way shows how many parts are here.
 - A large file (10 MB and up) shows a small red note while it travels: it goes straight between your two devices, not through a server, so it can take a while and may stop on a slow or unstable internet, and it carries on by itself while you're both online.
