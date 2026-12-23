@@ -4,7 +4,7 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 
 ## Unreleased
 
-## 0.0.29
+## 0.0.30
 
 ### Improved
 
@@ -30,18 +30,30 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 - Make your own sticker packs: "Make a sticker pack" in the sticker panel. Pick pictures; the app makes each one a 512 px sticker. Give each an emoji and, if you like, search words, then publish. Your relays keep the pack without any server, and anyone you send its stickers to can see them and add the pack. Your packs show in the panel, where you can edit them or take them down. A pack whose stickers were first published by someone else shows ⚠ on them and a note.
 - Stickers: the 🙂 button by the message box opens a sticker panel with your recent and favourite stickers, the built-in Fluent 3D pack and packs you added from a Nokor IM server, with search by word or emoji; long-press a sticker to keep it as a favourite. Typing one emoji alone suggests matching stickers. A sticker shows as a large picture, opens its pack when tapped, and shows its emoji until its file is here and checked. Settings → About lists the pack's licence.
 
-## 0.0.1 test builds — up to 2026-12-15
+## 0.0.1-test.6 — 2026-12-15
 
 - No size limit on files any more: a file is read, sent, saved and shared a part at a time, so even a very large one never has to fit in the phone's memory. Files shared into the app from other apps go the same way. Forwarding a file no longer makes a second copy (veasna-core #66).
+
+## 0.0.1-test.5 — 2026-12-15
+
 - Big files: you can now send files up to 512 MB from a phone (was 64 MB). Files over 32 MB go in parts and carry on from where they stopped; a file on its way shows how many parts are here.
 - A large file (10 MB and up) shows a small red note while it travels: it goes straight between your two devices, not through a server, so it can take a while and may stop on a slow or unstable internet, and it carries on by itself while you're both online.
 - The ticks of a file message are honest now: delivered and read show only once the whole file arrived. A file sent while the other person was offline now arrives when they come back (veasna-core #65).
+
+## 0.0.1-test.4 — 2026-12-15
+
 - A contact request sent while offline no longer stays on "waiting": it goes again as soon as you're online (veasna-core 3bb0c6f, issue veasna-core#62).
 - Replies, reactions, edits and deletes now reach Nokor IM and come back from it: a reply shows its quote on both sides (veasna-core #58).
 - Online and last seen: a chat shows "online", "last seen 5 min ago" or "last seen recently" under the contact's name, checked every minute while it is open. Settings → *Last seen & online* sets who can see yours (Everybody, My contacts, Nobody; with Nobody you see nobody's). In the background the app tells your relays you are away (core #56).
 - Long chats with many photos stay light: a photo opens only while it is on screen, at the size it is shown instead of full size, and off the main thread so scrolling stays smooth. Photos you scroll back to show at once.
+
+## 0.0.1-test.3 — 2026-12-14
+
 - Uses less battery in the background: while Veasna isn't on screen it stops announcing itself on the Wi-Fi and checks in every 2 minutes instead of every 30 s. Messages still arrive, and it catches up at once when you open it.
 - Albums: photos and videos someone sent together show as one grid with the caption under it, as in Nokor IM; Delete removes the whole album. Long messages over 4,096 characters go as several messages, and Nearby now finds iPhones and iPads.
+
+## 0.0.1-test.2 — 2026-12-14
+
 - Add from a link (the link button at the top of Chats): paste a Veasna link or scan its QR code and see what it is before anything happens: a contact (their identity to compare, and a request to send), a relay admin invite (link the relay), or a new device asking to join. veasna:// links opened from other apps land here too. Pairing codes stay under Add contact.
 - Relays you run shows in Settings only once a relay is linked, and linking moved to Add from a link. When one of your devices links a relay, your other devices get access by themselves, each with a key of its own.
 - A relay's Overview shows devices online now with the day's and month's highest, and a Devices online chart (relays from this version on). Engine d26305a.
@@ -56,4 +68,7 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 - Voice messages: the microphone button (shown while the message box is empty) records AAC; Send or Cancel. Voice messages play in the chat with a waveform you can tap or move through with TalkBack, 1×/1.5×/2× speed and a dot until they are played. The phone asks for the microphone only the first time you record. Core 7cc30e4.
 - Member directory: Add contact → Directory finds people by @@name (or, from Trusted, by part of a name), and Settings → Member directory lets you choose whether people can also find you by your name and see your picture. Your @@name and contacts' names show who vouches for them, with Save certificate. The phone does the account's daily reputation tasks only when no better device does (it ranks higher on Wi-Fi and charging). Core update: relay addresses ending in /relay are dialled by their base address.
 - Faster delivery: the app tells its relays it is online, asks where a contact is online when it can't reach them, and your link names two relays (home and backup).
+
+## 0.0.1-test.1 — 2026-12-12
+
 - The first Android app: create an account, restore it from 24 words, or link this phone to an account on another device; add contacts by QR code, link or 8-digit code, or chat with Jassica, the test contact; messages, replies, reactions, edits, deletes, read ticks, forwarding, files and pictures; profiles, badges, reputation, endorsements and `@@names`; search, block and unblock; notifications; staying connected in the background.
