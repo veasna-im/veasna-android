@@ -38,7 +38,7 @@ mkdir -p "$out/jniLibs" "$out/kotlin" "$out/all"
 # Small libraries: no debug info, one optimised unit. (Symbols stay: the bindings are read from
 # them. The Android build strips them from the APK.)
 export CARGO_PROFILE_RELEASE_STRIP=debuginfo CARGO_PROFILE_RELEASE_LTO=true CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
-(cd "$core" && cargo ndk "${targets[@]}" --platform 28 -o "$out/all" build -p veasna-ffi --lib "${flag[@]}")
+(cd "$core" && cargo ndk "${targets[@]}" --platform 28 -o "$out/all" build -p veasna-ffi --lib ${flag[@]+"${flag[@]}"})
 # cargo-ndk copies every library it finds; the app needs only the engine.
 for a in $abis; do
   mkdir -p "$out/jniLibs/$a"

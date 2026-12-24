@@ -5,11 +5,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
@@ -28,13 +30,33 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import im.veasna.core.DeviceView
 import im.veasna.core.LinkAsk
 import im.veasna.lite.data.Engine
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
+
+private fun nameOf(d: DeviceView): String = d.name.ifBlank {
+    when (d.kind) {
+        "android" -> "Android phone or tablet"
+        "ios" -> "iPhone or iPad"
+        "computer" -> "Computer"
+        else -> "Another device"
+    }
+}
+
+/** What tells one device from another: when it joined and when it was last heard from. */
+private fun about(d: DeviceView): String {
+    val joined = "Joined ${DateFormat.getDateInstance().format(Date(d.sinceMs))}"
+    if (d.thisDevice) return joined
+    if (d.lastSeenMs <= 0) return "$joined, not heard from yet"
+    return "$joined, last heard from ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(d.lastSeenMs))}"
+}
 
 /** This account's devices, and linking a new one by its code (PROTOCOL §8). */
 @Composable
@@ -49,6 +71,7 @@ fun DevicesScreen(engine: Engine, onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf<String?>(null) }
+    var removing by remember { mutableStateOf<DeviceView?>(null) }
     fun join(text: String) {
         busy = true
         scope.launch { attempt({ error = it }) { ask = engine.messenger.linkJoin(text) }; busy = false }
@@ -107,8 +130,17 @@ fun DevicesScreen(engine: Engine, onBack: () -> Unit) {
                         done?.let { Text(it, color = LocalTokens.current.ok, style = MaterialTheme.typography.bodyLarge) }
                         devices?.getOrNull().orEmpty().forEach { d ->
                             ListItem(
-                                headlineContent = { Text(if (d.thisDevice) "This phone" else d.name.ifBlank { "Another device" }) },
-                                supportingContent = { Text("Since ${DateFormat.getDateInstance().format(Date(d.sinceMs))}") },
+                                headlineContent = { Text(if (d.thisDevice) "This phone" else nameOf(d)) },
+                                supportingContent = { Text(about(d)) },
+                                trailingContent = if (d.thisDevice) null else ({
+                                    TextButton(
+                                        onClick = { done = null; removing = d },
+                                        enabled = !busy,
+                                        modifier = Modifier.semantics { contentDescription = "Remove ${nameOf(d)}, ${about(d)}" },
+                                    ) {
+                                        Text("Remove", color = LocalTokens.current.danger)
+                                    }
+                                }),
                             )
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
@@ -120,5 +152,71 @@ fun DevicesScreen(engine: Engine, onBack: () -> Unit) {
                 ErrorText(error)
             }
         }
+    }
+    removing?.let { d ->
+        val name = nameOf(d)
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove this device?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("$name. ${about(d)}.")
+                    Text("Your contacts, groups and other devices stop writing to it, and Veasna Lite closes on it when it is next online. Messages already on it stay there.")
+                    Text("If someone may have used it unlocked, removing isn't enough: they could add it again. Then make a new account and tell your contacts.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    removing = null
+                    busy = true
+                    scope.launch {
+                        attempt({ error = it }) {
+                            val open = engine.messenger.removeDevice(d.id).groupsOpen
+                            done = "$name is removed." + if (open.isEmpty()) "" else
+                                " Only an admin can change the key of ${open.joinToString()}. Ask one to rename the group: that makes a new key."
+                            again++
+                        }
+                        busy = false
+                    }
+                }) { Text("Remove device", color = LocalTokens.current.danger) }
+            },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** Another device removed this phone from the account (PROTOCOL §4.7.1). Nothing is erased by itself. */
+@Composable
+fun RemovedScreen(engine: Engine) {
+    val scope = rememberCoroutineScope()
+    var asking by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    Scaffold { pad ->
+        Column(
+            Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text("This phone was removed from your account", style = MaterialTheme.typography.headlineSmall)
+            Text("Another of your devices removed it. No new messages arrive here, and the chats on it stay closed.", style = MaterialTheme.typography.bodyLarge)
+            Text("If that wasn't you, someone else may have your 24 words. Make a new account and tell your contacts.", style = MaterialTheme.typography.bodyLarge)
+            OutlinedButton(onClick = { asking = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Text("Erase the account from this phone", color = LocalTokens.current.danger)
+            }
+            ErrorText(error)
+        }
+    }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("Erase the account from this phone?") },
+            text = { Text("This erases its messages, contacts and files from this phone. It can't be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    asking = false
+                    scope.launch { attempt({ error = it }) { engine.messenger.eraseRemovedAccount(); engine.refreshStatus() } }
+                }) { Text("Erase", color = LocalTokens.current.danger) }
+            },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
+        )
     }
 }

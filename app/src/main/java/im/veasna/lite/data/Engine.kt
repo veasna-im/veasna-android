@@ -1,6 +1,7 @@
 package im.veasna.lite.data
 
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
@@ -11,6 +12,7 @@ import im.veasna.core.Messenger
 import im.veasna.core.UiEvent
 import im.veasna.core.VeasnaException
 import im.veasna.lite.BuildConfig
+import im.veasna.lite.ConnectionService
 import im.veasna.lite.Notifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -69,9 +71,16 @@ class Engine(private val context: Context) {
             override fun onEvent(event: UiEvent) {
                 onDrop(event)
                 _events.tryEmit(event)
+                if (event.kind == "removed") onRemoved()
                 Notifier.onEvent(context, this@Engine, event)
             }
         })
+    }
+
+    /** Another device removed this phone (PROTOCOL §4.7.1): show it, and stop running in the back. */
+    private fun onRemoved() {
+        context.stopService(Intent(context, ConnectionService::class.java))
+        launch { refreshStatus() }
     }
 
     private fun onDrop(event: UiEvent) {
@@ -103,6 +112,10 @@ class Engine(private val context: Context) {
             if (key != null) {
                 try {
                     messenger.openAccount(key)
+                } catch (e: VeasnaException) {
+                    // Removed from the account by another device: that has its own screen.
+                    if (!refreshStatus().removed) throw e
+                    onRemoved()
                 } finally {
                     key.fill(0)
                 }
