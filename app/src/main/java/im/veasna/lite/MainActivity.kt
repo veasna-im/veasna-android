@@ -46,6 +46,7 @@ import androidx.navigation.compose.rememberNavController
 import im.veasna.lite.data.Engine
 import im.veasna.lite.data.plain
 import im.veasna.lite.ui.AddContactScreen
+import im.veasna.lite.ui.RemovedScreen
 import im.veasna.lite.ui.BackupScreen
 import im.veasna.lite.ui.Bar
 import im.veasna.lite.ui.BlockedScreen
@@ -119,6 +120,7 @@ private fun App(engine: Engine, pending: androidx.compose.runtime.MutableState<I
     val s = status
     when {
         s == null || !ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        s.removed -> RemovedScreen(engine)
         error != null && s.account && !s.open -> Column(Modifier.padding(dp())) {
             Text("Veasna Lite can't open your account.", style = MaterialTheme.typography.titleLarge)
             ErrorText(error)

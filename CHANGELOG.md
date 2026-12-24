@@ -4,6 +4,10 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 
 ## Unreleased
 
+### New
+
+- **Remove a lost device.** Settings → Devices lists your devices; Remove stops your contacts, groups and other devices from writing to it. Veasna Lite closes on it when it is next online, says why, and offers to erase the account there. If someone may have used it unlocked, make a new account instead: a linked device holds your account's main secret (veasna-core #98).
+
 ## 0.0.30
 
 ### Improved
