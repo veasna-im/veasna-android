@@ -30,6 +30,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import im.veasna.core.DeviceView
@@ -38,6 +40,23 @@ import im.veasna.lite.data.Engine
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
+
+private fun nameOf(d: DeviceView): String = d.name.ifBlank {
+    when (d.kind) {
+        "android" -> "Android phone or tablet"
+        "ios" -> "iPhone or iPad"
+        "computer" -> "Computer"
+        else -> "Another device"
+    }
+}
+
+/** What tells one device from another: when it joined and when it was last heard from. */
+private fun about(d: DeviceView): String {
+    val joined = "Joined ${DateFormat.getDateInstance().format(Date(d.sinceMs))}"
+    if (d.thisDevice) return joined
+    if (d.lastSeenMs <= 0) return "$joined, not heard from yet"
+    return "$joined, last heard from ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(d.lastSeenMs))}"
+}
 
 /** This account's devices, and linking a new one by its code (PROTOCOL §8). */
 @Composable
@@ -111,10 +130,14 @@ fun DevicesScreen(engine: Engine, onBack: () -> Unit) {
                         done?.let { Text(it, color = LocalTokens.current.ok, style = MaterialTheme.typography.bodyLarge) }
                         devices?.getOrNull().orEmpty().forEach { d ->
                             ListItem(
-                                headlineContent = { Text(if (d.thisDevice) "This phone" else d.name.ifBlank { "Another device" }) },
-                                supportingContent = { Text("Since ${DateFormat.getDateInstance().format(Date(d.sinceMs))}") },
+                                headlineContent = { Text(if (d.thisDevice) "This phone" else nameOf(d)) },
+                                supportingContent = { Text(about(d)) },
                                 trailingContent = if (d.thisDevice) null else ({
-                                    TextButton(onClick = { done = null; removing = d }, enabled = !busy) {
+                                    TextButton(
+                                        onClick = { done = null; removing = d },
+                                        enabled = !busy,
+                                        modifier = Modifier.semantics { contentDescription = "Remove ${nameOf(d)}, ${about(d)}" },
+                                    ) {
                                         Text("Remove", color = LocalTokens.current.danger)
                                     }
                                 }),
@@ -131,13 +154,14 @@ fun DevicesScreen(engine: Engine, onBack: () -> Unit) {
         }
     }
     removing?.let { d ->
-        val name = d.name.ifBlank { "Another device" }
+        val name = nameOf(d)
         AlertDialog(
             onDismissRequest = { removing = null },
-            title = { Text("Remove $name?") },
+            title = { Text("Remove this device?") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("It joined on ${DateFormat.getDateInstance().format(Date(d.sinceMs))}. Your contacts, groups and other devices stop writing to it, and Veasna Lite closes on it when it is next online. Messages already on it stay there.")
+                    Text("$name. ${about(d)}.")
+                    Text("Your contacts, groups and other devices stop writing to it, and Veasna Lite closes on it when it is next online. Messages already on it stay there.")
                     Text("If someone may have used it unlocked, removing isn't enough: they could add it again. Then make a new account and tell your contacts.")
                 }
             },
