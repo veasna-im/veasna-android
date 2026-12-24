@@ -4,6 +4,11 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 
 ## Unreleased
 
+### Fixed
+
+- **Less traffic and battery use when you have two devices.** While their clocks differed, they could send the same security records to all your contacts again and again. They now agree and stop (veasna-core #97).
+- **No crash when the app closes while messages are still being saved** (veasna-core #95).
+
 ## 0.0.30
 
 ### Improved
