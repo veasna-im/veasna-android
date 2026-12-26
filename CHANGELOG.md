@@ -4,6 +4,12 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 
 ## Unreleased
 
+### Improved
+
+- **Releases are signed in a separate step** that a maintainer approves. The app and its signing key stay the same.
+
+## 0.0.36 — 2026-12-25
+
 ### New
 
 - **Remove a lost device.** Settings → Devices lists your devices; Remove stops your contacts, groups and other devices from writing to it. Veasna Lite closes on it when it is next online, says why, and offers to erase the account there. If someone may have used it unlocked, make a new account instead: a linked device holds your account's main secret (veasna-core #98).
@@ -17,7 +23,7 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 - **Messages to people who are offline are no longer lost.** In earlier versions, a message waiting for someone offline could be deleted before it was sent, without a warning. Everyone should update. Messages lost before the update don't come back, so send them again if they matter (veasna-core #100).
 - **A message that is still waiting no longer shows as read** (veasna-core #101).
 
-## 0.0.30
+## 0.0.30 — 2026-12-23
 
 ### Improved
 

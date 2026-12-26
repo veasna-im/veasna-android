@@ -54,7 +54,9 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("veasna") ?: signingConfigs.getByName("debug")
+            // The release workflow builds unsigned (VEASNA_UNSIGNED) and signs in a job of its own.
+            signingConfig = if (System.getenv("VEASNA_UNSIGNED") != null) null
+                else signingConfigs.findByName("veasna") ?: signingConfigs.getByName("debug")
         }
     }
 
