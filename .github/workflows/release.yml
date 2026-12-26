@@ -1,79 +1,135 @@
 name: Release
 
-# Builds the APK and publishes it as a GitHub release. A tag like v0.0.1-test.1 (anything with a
-# hyphen) makes a pre-release for testing.
+# Builds the APKs and publishes them as a GitHub release. A tag with a hyphen, like
+# v0.0.1-test.1, makes a pre-release for testing.
+#
+# "build" runs the Cargo and Gradle packages, so it gets no secret and no write access. "sign" gets
+# the signing key after the maintainer approved it (environment "android-release"); it runs only
+# this repository's script and GitHub's own actions.
+# Actions are pinned to exact commits; the comment names the version.
 on:
-  push:
-    tags: ["v*"]
+  # Run by hand from main; the tag is created there.
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag to build and publish, e.g. v0.0.1-test.1 (created from the chosen branch)"
+        description: "Tag to build and publish, e.g. v0.0.1 or v0.0.1-test.1"
         required: true
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  apk:
+  approval-on:
+    name: Check the tag, and that signing needs an approval
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      actions: read # reads the environment's rules
+    outputs:
+      name: ${{ steps.v.outputs.name }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Tag and version
+        id: v
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]] || { echo "::error::Not a release tag." >&2; exit 1; }
+          echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
+      # A missing environment would be made by GitHub without any rule, so look before using it.
+      - name: Environment android-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rules="$(gh api "repos/$GITHUB_REPOSITORY/environments/android-release" \
+            -q '[.protection_rules[].type] | sort | join(",")')" || rules=""
+          [ "$rules" = "branch_policy,required_reviewers" ] \
+            || { echo "::error::The android-release environment must need an approval and allow only main. Found: ${rules:-nothing}" >&2; exit 1; }
+
+  build:
+    name: Build the APKs, unsigned
+    needs: approval-on
+    runs-on: ubuntu-latest
+    outputs:
+      sums: ${{ steps.pack.outputs.sums }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: 21
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
           packages: "platforms;android-37.1 build-tools;37.0.0 ndk;29.0.14206865"
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
+          toolchain: stable
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
       - run: cargo install cargo-ndk --locked
       - name: Engine
         run: ./scripts/build-core.sh
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/29.0.14206865
-      - name: Tag and version
-        id: v
-        run: |
-          tag="${{ github.event.inputs.tag || github.ref_name }}"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "name=${tag#v}" >> "$GITHUB_OUTPUT"
-          if [[ "$tag" == *-* ]]; then echo "pre=--prerelease" >> "$GITHUB_OUTPUT"; fi
-      - name: Signing key
-        env:
-          KS: ${{ secrets.VEASNA_KEYSTORE_B64 }}
-        run: |
-          if [[ -n "$KS" ]]; then
-            echo "$KS" | base64 -d > "$RUNNER_TEMP/veasna.jks"
-            echo "VEASNA_KEYSTORE=$RUNNER_TEMP/veasna.jks" >> "$GITHUB_ENV"
-          fi
-      - uses: gradle/actions/setup-gradle@v4
-      - name: APK
+      - name: APKs
         run: ./gradlew assembleRelease
         env:
-          VERSION_NAME: ${{ steps.v.outputs.name }}
+          VEASNA_UNSIGNED: "1"
+          VERSION_NAME: ${{ needs.approval-on.outputs.name }}
           VERSION_CODE: ${{ github.run_number }}
           VEASNA_RELAY_LIST_URLS: ${{ vars.VEASNA_RELAY_LIST_URLS }}
+      # The checksums go to the signing job on their own way, so the files cannot be swapped.
+      - name: Pack
+        id: pack
+        env:
+          NAME: ${{ needs.approval-on.outputs.name }}
+        run: |
+          mkdir unsigned
+          for a in arm64-v8a:arm64 armeabi-v7a:arm32 x86_64:x86_64 universal:universal; do
+            cp "app/build/outputs/apk/release/app-${a%:*}-release-unsigned.apk" "unsigned/veasna-lite-$NAME-${a#*:}.apk"
+          done
+          { echo "sums<<END_OF_SUMS"; (cd unsigned && sha256sum -- *.apk); echo "END_OF_SUMS"; } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: apks-unsigned
+          path: unsigned/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    name: Sign and publish
+    needs: [approval-on, build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Only this job sees the signing key, and only after a required reviewer approved it.
+    environment: android-release
+    permissions:
+      contents: write # creates the release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: apks-unsigned
+          path: ${{ runner.temp }}/unsigned
+      - name: Check and sign
+        env:
+          SUMS: ${{ needs.build.outputs.sums }}
+          VEASNA_KEYSTORE_B64: ${{ secrets.VEASNA_KEYSTORE_B64 }}
           VEASNA_KEYSTORE_PASSWORD: ${{ secrets.VEASNA_KEYSTORE_PASSWORD }}
-          VEASNA_KEY_ALIAS: veasna-test
-          VEASNA_KEY_PASSWORD: ${{ secrets.VEASNA_KEYSTORE_PASSWORD }}
+        run: ./scripts/sign-apks.sh "$RUNNER_TEMP/unsigned" "$RUNNER_TEMP/signed"
       - name: Publish
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NAME: ${{ needs.approval-on.outputs.name }}
         run: |
-          name="${{ steps.v.outputs.name }}"
-          out=app/build/outputs/apk/release
-          cp "$out/app-arm64-v8a-release.apk" "veasna-lite-$name-arm64.apk"
-          cp "$out/app-armeabi-v7a-release.apk" "veasna-lite-$name-arm32.apk"
-          cp "$out/app-x86_64-release.apk" "veasna-lite-$name-x86_64.apk"
-          cp "$out/app-universal-release.apk" "veasna-lite-$name-universal.apk"
-          sha256sum veasna-lite-*.apk > SHA256SUMS.txt
-          gh release create "${{ steps.v.outputs.tag }}" veasna-lite-*.apk SHA256SUMS.txt \
-            --target "$GITHUB_SHA" ${{ steps.v.outputs.pre }} \
-            --title "Veasna Lite for Android ${{ steps.v.outputs.name }}" \
+          cd "$RUNNER_TEMP/signed"
+          pre=(); if [[ "$NAME" == *-* ]]; then pre=(--prerelease); fi
+          gh release create "v$NAME" ./*.apk SHA256SUMS.txt "${pre[@]}" --target "$GITHUB_SHA" \
+            --title "Veasna Lite for Android $NAME" \
             --notes "Test build for Android 9 or newer. Most phones need the arm64 APK; if unsure, take the universal one. Allow installing from this source when Android asks."
