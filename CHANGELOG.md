@@ -6,6 +6,7 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 
 ### Improved
 
+- **A new device gets your whole chat history.** Messages written on a phone you lost and removed, or on a contact's removed device, no longer go missing on a device you link later. The same goes for messages more than a year old (veasna-core #107).
 - **Your devices stay accepted after their first year.** A device's security certificate lasts a year. The app now renews it by itself, also when the device was off for long (veasna-core #105).
 - **Releases are signed in a separate step** that a maintainer approves. The app and its signing key stay the same.
 - **No emoji in your own name.** If the name you type has emoji, the app says so and keeps what you typed. Letters of every language, digits, ™ and © are fine. A name that already has emoji stays until you change it, and your contacts' names are shown as they are.
