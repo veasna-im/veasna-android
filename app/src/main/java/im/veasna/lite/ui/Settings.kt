@@ -115,6 +115,7 @@ fun SettingsScreen(
     val relays by load(relayTick) { engine.messenger.relayAdminRelays() }
     val standing by load(again) { engine.messenger.repStanding() }
     var name by remember { mutableStateOf<String?>(null) }
+    var nameError by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var settings by remember { mutableStateOf(engine.messenger.getSettings()) }
     var stay by remember { mutableStateOf(ConnectionService.wanted(context)) }
@@ -145,14 +146,17 @@ fun SettingsScreen(
             }
             OutlinedTextField(
                 value = name ?: "",
-                onValueChange = { name = it.take(64) },
+                onValueChange = { name = it.take(64); nameError = null },
                 label = { Text("Your name") },
                 singleLine = true,
+                isError = nameError != null,
+                // Here and not in the page's error line, which is further down than a phone shows.
+                supportingText = nameError?.let { { Text(it) } },
                 modifier = Modifier.fillMaxWidth(),
             )
             if (name != null && name != p.name) {
                 Button(onClick = {
-                    scope.launch { attempt({ error = it }) { engine.messenger.setProfile(name ?: "", ByteArray(0), false); again++ } }
+                    scope.launch { attempt({ nameError = it }) { engine.messenger.setProfile(name ?: "", ByteArray(0), false); again++ } }
                 }) { Text("Save name") }
             }
         }

@@ -7,6 +7,7 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 ### Improved
 
 - **Releases are signed in a separate step** that a maintainer approves. The app and its signing key stay the same.
+- **No emoji in your own name.** If the name you type has emoji, the app says so and keeps what you typed. Letters of every language, digits, ™ and © are fine. A name that already has emoji stays until you change it, and your contacts' names are shown as they are.
 
 ## 0.0.36 — 2026-12-25
 
