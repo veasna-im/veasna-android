@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Build
+import android.util.Log
 import androidx.core.content.edit
 import im.veasna.core.AppStatus
 import im.veasna.core.Listener
@@ -127,7 +128,25 @@ class Engine(private val context: Context) {
         }
     }
 
-    suspend fun refreshStatus(): AppStatus = messenger.status().also { _status.value = it }
+    suspend fun refreshStatus(): AppStatus = messenger.status().also {
+        if (it.open) sayPolls() else saidPolls = false
+        _status.value = it
+    }
+
+    /** Said since the account was opened. */
+    @Volatile private var saidPolls = false
+
+    /** This app shows polls. Until it says so, others are told that this person can't vote yet (PROTOCOL §4.9). */
+    private suspend fun sayPolls() {
+        if (saidPolls) return
+        try {
+            messenger.setShowsPolls(true)
+            saidPolls = true
+        } catch (e: VeasnaException) {
+            // Said again at the next look at the account.
+            Log.w("Veasna", "polls: ${e.message}")
+        }
+    }
 
     /** Opens the account with the key kept on this phone, if there is one. */
     suspend fun openIfPossible(): AppStatus {

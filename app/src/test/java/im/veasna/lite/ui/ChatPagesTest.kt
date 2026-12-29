@@ -38,7 +38,7 @@ class ChatPagesTest {
         id = id, envId = "e$id", outgoing = false, hlcMs = id, text = "m$id", replyToId = null,
         edited = false, deleted = false, delivered = true, read = false, reactions = emptyList(),
         file = null, voice = null, listened = false, senderHex = "aa", senderName = "", albumId = album,
-        sticker = null,
+        sticker = null, poll = null,
     )
 
     private fun page(

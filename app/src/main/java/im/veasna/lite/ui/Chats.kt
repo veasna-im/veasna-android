@@ -74,6 +74,7 @@ fun preview(m: MessageView?): String = when {
     m.voice != null -> (if (m.outgoing) "You sent " else "") + "a voice message"
     m.sticker != null -> (if (m.outgoing) "You sent " else "") + "a sticker " + m.text.trim()
     m.file != null -> (if (m.outgoing) "You sent " else "") + "a file: " + m.file!!.fileName
+    m.poll != null -> (if (m.outgoing) "You: " else "") + "Poll: " + m.text
     else -> (if (m.outgoing) "You: " else "") + oneLine(m.text)
 }
 

@@ -6,6 +6,7 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 
 ### New
 
+- **Polls.** 📎 now also makes a poll with 2 to 10 answers, in a chat or a group, for one answer or several. Everyone there sees who voted for what, and you can change your vote or take it back until the poll is closed. Only the person who made it can close it, and then everyone sees the same result. Older apps show the poll as text. You can make one once the other person's app, or in a group someone else's, can show polls.
 - **All your older messages.** Scroll up and older messages load by themselves, back to the start of the chat. What you're reading stays in its place, and *Newest messages* takes you back down.
 - **Go to any quoted message.** A tap goes there, however old the message is, and you can read on from there in both directions.
 - **Search finds messages in groups too**, with the group and who wrote it. A tap on a message opens the chat right there, and you can read on from it in both directions.
