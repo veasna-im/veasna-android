@@ -53,6 +53,16 @@ object Notifier {
     }
 
     fun onEvent(context: Context, engine: Engine, event: UiEvent) {
+        // A group was read on another device of the account, perhaps not to its end.
+        if (event.kind == "group_read") {
+            engine.launch {
+                // Not known now: the notification stays.
+                val groups = runCatching { engine.messenger.groups() }.getOrNull() ?: return@launch
+                val group = groups.firstOrNull { it.uidHex == event.contactHex }
+                if (group == null || group.unread == 0u) clear(context, event.contactHex)
+            }
+            return
+        }
         if (!allowed(context)) return
         val settings = engine.messenger.getSettings()
         if (!settings.notify) return
