@@ -569,22 +569,23 @@ private fun Bubble(
                     )
                 }
                 val f = m.file
+                val blocks = remember(m.text) { parseMarkdown(m.text) }
                 when {
                     m.deleted -> Text("Message deleted", style = MaterialTheme.typography.bodyMedium, color = t.text2)
                     album.size > 1 -> {
                         AlbumBody(engine, album)
-                        if (m.text.isNotBlank()) Text(m.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp))
+                        if (m.text.isNotBlank()) RichText(blocks, onMenu, Modifier.padding(top = 6.dp))
                     }
                     m.voice != null -> VoiceBody(engine, rootHex, m, onPlayed = onChanged)
                     f != null -> {
                         FileBody(engine, m)
                         // The caption (PROTOCOL §5.2).
-                        if (m.text.isNotBlank()) Text(m.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp))
+                        if (m.text.isNotBlank()) RichText(blocks, onMenu, Modifier.padding(top = 6.dp))
                     }
                     else -> {
-                        Text(m.text, style = MaterialTheme.typography.bodyLarge)
-                        val link = remember(m.text) { engine.messenger.firstWebLink(m.text) }
-                        if (link != null) LinkCard(engine, link)
+                        RichText(blocks, onMenu)
+                        val link = remember(m.text) { engine.messenger.firstWebLink(m.text)?.takeUnless { onlyInSpoilers(blocks, it) } }
+                        if (link != null) LinkCard(engine, link, onMenu)
                     }
                 }
                 if (m.reactions.isNotEmpty()) {

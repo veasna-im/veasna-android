@@ -4,8 +4,15 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 
 ## Unreleased
 
+### New
+
+- **Formatted text in messages.** Bold, italic, strike, spoilers and code now look like they do in the desktop app, and links can be tapped. Headings and lists are new: start a line with `# `, `## ` or `### ` for a heading, with `- ` or `* ` for a bullet, or with a number like `1. `. Two spaces before a list line move it in. What you send and copy stays exactly what you typed.
+- **Hidden text.** A spoiler stays covered until you tap it, and a second tap covers it again. TalkBack says that text is hidden and doesn't read it out before you show it.
+
 ### Improved
 
+- **Tidier chat list and quotes.** They show the words of a message without its marks, and *Hidden text* instead of a spoiler.
+- **A new card for links.** The page's picture runs over the whole width, and a tap anywhere on the page opens it. The site's name and ✕ are below. Nothing is loaded before you tap *Show preview*, as before.
 - **Captions show.** The text sent with a single photo or file is now shown under it.
 - **What you type stays.** Text you haven't sent is still there when you come back to a chat, also after the app was closed. It stays on this device, encrypted with your messages.
 - **No more jumping while you read.** A new message no longer pulls you away from older ones. The chat still follows new messages when you're at the end, and shows what you send.

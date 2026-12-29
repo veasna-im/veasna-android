@@ -1,0 +1,758 @@
+{
+  "about": [
+    "What the message text reader must return. The Desktop, Android and iOS apps run this same file: keep the three copies the same, byte for byte.",
+    "A text part is a string. Another part is a list: its kind, then what is inside.",
+    "A heading starts with its level, a list line with its level and the typed sign, a code block with its language.",
+    "'line' is the text as the chat list, a quote or a pinned message shows it.",
+    "A text in 'long' is 'start', then 'repeat' over and over, cut at 'length' UTF-16 units. 'parts' counts all parts inside the blocks,",
+    "'spoilers' the spoilers among them, and 'hidden' is what the first three of those hide.",
+    "'stepsPerLetter' is the most work allowed for any text here."
+  ],
+  "stepsPerLetter": 20,
+  "cases": [
+    {
+      "name": "bold, italic, strike, spoiler and code",
+      "text": "Hello **bold** *italic* _too_ ~~old~~ ||secret|| `let x = 1;`",
+      "blocks": [
+        ["paragraph","Hello ",["bold","bold"]," ",["italic","italic"]," ",["italic","too"]," ",["strike","old"]," ",["spoiler","secret"]," ",["code","let x = 1;"]]
+      ],
+      "line": "Hello bold italic too old Hidden text let x = 1;"
+    },
+    {
+      "name": "marks inside marks",
+      "text": "**bold *and italic ~~and struck~~***",
+      "blocks": [
+        ["paragraph",["bold","bold *and italic ",["strike","and struck"]],"*"]
+      ],
+      "line": "bold *and italic and struck*"
+    },
+    {
+      "name": "three stars",
+      "text": "***a***",
+      "blocks": [
+        ["paragraph",["bold","*a"],"*"]
+      ],
+      "line": "*a*"
+    },
+    {
+      "name": "marks as deep as they go",
+      "text": "**1~~2||3*4_5`6`_*||~~**",
+      "blocks": [
+        ["paragraph",["bold","1",["strike","2",["spoiler","3",["italic","4_5",["code","6"],"_"]]]]]
+      ],
+      "line": "12Hidden text"
+    },
+    {
+      "name": "marks inside a spoiler",
+      "text": "||**a** https://example.org/x||",
+      "blocks": [
+        ["paragraph",["spoiler",["bold","a"]," ",["link","https://example.org/x"]]]
+      ],
+      "line": "Hidden text"
+    },
+    {
+      "name": "a mark over two lines",
+      "text": "**one\ntwo** *three\nfour*",
+      "blocks": [
+        ["paragraph",["bold","one\ntwo"]," ",["italic","three\nfour"]]
+      ],
+      "line": "one two three four"
+    },
+    {
+      "name": "code keeps other marks as typed",
+      "text": "`**a** ||b|| https://example.org/x`",
+      "blocks": [
+        ["paragraph",["code","**a** ||b|| https://example.org/x"]]
+      ],
+      "line": "**a** ||b|| https://example.org/x"
+    },
+    {
+      "name": "code ends at the line end",
+      "text": "`a\nb`",
+      "blocks": [
+        ["paragraph","`a\nb`"]
+      ],
+      "line": "`a b`"
+    },
+    {
+      "name": "marks around white space only",
+      "text": "** ** ~~  ~~ ||\n|| ` `",
+      "blocks": [
+        ["paragraph","** ** ~~  ~~ ||\n|| ",["code"," "]]
+      ],
+      "line": "** ** ~~ ~~ || ||"
+    },
+    {
+      "name": "white space inside italic marks",
+      "text": "* a* *a * _ b_ _b _",
+      "blocks": [
+        ["item","1","*","a* *a * _ b_ _b _"]
+      ],
+      "line": "a* *a * _ b_ _b _"
+    },
+    {
+      "name": "white space inside bold marks",
+      "text": "** a ** ~~ b ~~",
+      "blocks": [
+        ["paragraph",["bold"," a "]," ",["strike"," b "]]
+      ],
+      "line": "a b"
+    },
+    {
+      "name": "marks without an end",
+      "text": "**a ~~b ||c `d *e _f",
+      "blocks": [
+        ["paragraph","**a ~~b ||c `d *e _f"]
+      ],
+      "line": "**a ~~b ||c `d *e _f"
+    },
+    {
+      "name": "single tilde and single bar",
+      "text": "~a~ |b|",
+      "blocks": [
+        ["paragraph","~a~ |b|"]
+      ],
+      "line": "~a~ |b|"
+    },
+    {
+      "name": "empty marks",
+      "text": "** **** ~~~~ |||| `` __",
+      "blocks": [
+        ["paragraph","** **** ~~~~ |||| `` __"]
+      ],
+      "line": "** **** ~~~~ |||| `` __"
+    },
+    {
+      "name": "text of only marks",
+      "text": "***___~~~|||",
+      "blocks": [
+        ["paragraph","***___~~~|||"]
+      ],
+      "line": "***___~~~|||"
+    },
+    {
+      "name": "underscores within a word",
+      "text": "foo_bar_baz _a_b a_b_ __init__",
+      "blocks": [
+        ["paragraph","foo_bar_baz ",["italic","a_b a_b"]," __init__"]
+      ],
+      "line": "foo_bar_baz a_b a_b __init__"
+    },
+    {
+      "name": "stars within a word",
+      "text": "a*b*c 2*3*4 5 * 6 * 7",
+      "blocks": [
+        ["paragraph","a",["italic","b"],"c 2",["italic","3"],"4 5 * 6 * 7"]
+      ],
+      "line": "abc 234 5 * 6 * 7"
+    },
+    {
+      "name": "marks that cross",
+      "text": "**a ~~b** c~~",
+      "blocks": [
+        ["paragraph",["bold","a ~~b"]," c~~"]
+      ],
+      "line": "a ~~b c~~"
+    },
+    {
+      "name": "marks and punctuation",
+      "text": "(**a**), \"*b*\"; _c_!",
+      "blocks": [
+        ["paragraph","(",["bold","a"],"), \"",["italic","b"],"\"; ",["italic","c"],"!"]
+      ],
+      "line": "(a), \"b\"; c!"
+    },
+    {
+      "name": "marks as typed after a backslash",
+      "text": "\\*a\\*",
+      "blocks": [
+        ["paragraph","\\",["italic","a\\"]]
+      ],
+      "line": "\\a\\"
+    },
+    {
+      "name": "links and the punctuation after them",
+      "text": "See https://example.org/wiki/Mekong_(river). And (http://example.org/c), ok?",
+      "blocks": [
+        ["paragraph","See ",["link","https://example.org/wiki/Mekong_(river)"],". And (",["link","http://example.org/c"],"), ok?"]
+      ],
+      "line": "See https://example.org/wiki/Mekong_(river). And (http://example.org/c), ok?"
+    },
+    {
+      "name": "an address with marks in it",
+      "text": "https://example.org/a_b_c and https://example.org/*a*",
+      "blocks": [
+        ["paragraph",["link","https://example.org/a_b_c"]," and ",["link","https://example.org/"],["italic","a"]]
+      ],
+      "line": "https://example.org/a_b_c and https://example.org/a"
+    },
+    {
+      "name": "only http and https are links",
+      "text": "ftp://example.org mailto:a@example.org www.example.org example.org HTTPS://EXAMPLE.ORG javascript:alert(1) tel:123",
+      "blocks": [
+        ["paragraph","ftp://example.org mailto:a@example.org www.example.org example.org HTTPS://EXAMPLE.ORG javascript:alert(1) tel:123"]
+      ],
+      "line": "ftp://example.org mailto:a@example.org www.example.org example.org HTTPS://EXAMPLE.ORG javascript:alert(1) tel:123"
+    },
+    {
+      "name": "an address that is too short",
+      "text": "http://a https:// http://ab",
+      "blocks": [
+        ["paragraph","http://a https:// ",["link","http://ab"]]
+      ],
+      "line": "http://a https:// http://ab"
+    },
+    {
+      "name": "an address ends at a quote or a bracket",
+      "text": "<https://example.org/a> \"https://example.org/b\" [https://example.org/c]",
+      "blocks": [
+        ["paragraph","<",["link","https://example.org/a"],"> \"",["link","https://example.org/b"],"\" [",["link","https://example.org/c"],"]"]
+      ],
+      "line": "<https://example.org/a> \"https://example.org/b\" [https://example.org/c]"
+    },
+    {
+      "name": "a link inside a mark",
+      "text": "**https://example.org/a** ||https://example.org/b||",
+      "blocks": [
+        ["paragraph",["bold",["link","https://example.org/a"]]," ",["spoiler",["link","https://example.org/b"]]]
+      ],
+      "line": "https://example.org/a Hidden text"
+    },
+    {
+      "name": "a mark right after a link",
+      "text": "https://example.org/a**b**",
+      "blocks": [
+        ["paragraph",["link","https://example.org/a"],["bold","b"]]
+      ],
+      "line": "https://example.org/ab"
+    },
+    {
+      "name": "a link with written-out Khmer",
+      "text": "https://example.org/ខ្មែរ?q=១ ល្អ",
+      "blocks": [
+        ["paragraph",["link","https://example.org/ខ្មែរ?q=១"]," ល្អ"]
+      ],
+      "line": "https://example.org/ខ្មែរ?q=១ ល្អ"
+    },
+    {
+      "name": "named links are not read",
+      "text": "[words](https://example.org/a)",
+      "blocks": [
+        ["paragraph","[words](",["link","https://example.org/a"],")"]
+      ],
+      "line": "[words](https://example.org/a)"
+    },
+    {
+      "name": "a code block with a language",
+      "text": "Before\n```rust\nlet a = \"**b**\";\n\n- c\n```\nAfter",
+      "blocks": [
+        ["paragraph","Before"],
+        ["codeblock","rust","let a = \"**b**\";\n\n- c"],
+        ["paragraph","After"]
+      ],
+      "line": "Before let a = \"**b**\"; - c After"
+    },
+    {
+      "name": "a code block without a language",
+      "text": "```\na\n```",
+      "blocks": [
+        ["codeblock","","a"]
+      ],
+      "line": "a"
+    },
+    {
+      "name": "a code block on one line",
+      "text": "a ```b c``` d",
+      "blocks": [
+        ["paragraph","a "],
+        ["codeblock","b"," c"],
+        ["paragraph"," d"]
+      ],
+      "line": "a c d"
+    },
+    {
+      "name": "a code block without an end",
+      "text": "```js\n# a",
+      "blocks": [
+        ["paragraph","```js"],
+        ["heading","1","a"]
+      ],
+      "line": "```js a"
+    },
+    {
+      "name": "an empty code block",
+      "text": "``````",
+      "blocks": [
+        ["codeblock","",""]
+      ],
+      "line": "``````"
+    },
+    {
+      "name": "two code blocks",
+      "text": "```\na\n```\n```\nb\n```",
+      "blocks": [
+        ["codeblock","","a"],
+        ["codeblock","","b"]
+      ],
+      "line": "a b"
+    },
+    {
+      "name": "no links from a code block",
+      "text": "```\nhttps://example.org/a\n```",
+      "blocks": [
+        ["codeblock","","https://example.org/a"]
+      ],
+      "line": "https://example.org/a"
+    },
+    {
+      "name": "three sizes of heading",
+      "text": "# One\n## Two\n### Three",
+      "blocks": [
+        ["heading","1","One"],
+        ["heading","2","Two"],
+        ["heading","3","Three"]
+      ],
+      "line": "One Two Three"
+    },
+    {
+      "name": "what is not a heading",
+      "text": "#tag\n#1\n#\n# \n#### four\n #a\n # b\na # b",
+      "blocks": [
+        ["paragraph","#tag\n#1\n#\n# \n#### four\n #a\n # b\na # b"]
+      ],
+      "line": "#tag #1 # # #### four #a # b a # b"
+    },
+    {
+      "name": "marks and links in a heading",
+      "text": "## **a** ||b|| https://example.org/x",
+      "blocks": [
+        ["heading","2",["bold","a"]," ",["spoiler","b"]," ",["link","https://example.org/x"]]
+      ],
+      "line": "a Hidden text https://example.org/x"
+    },
+    {
+      "name": "text around a heading",
+      "text": "a\n# b\nc",
+      "blocks": [
+        ["paragraph","a"],
+        ["heading","1","b"],
+        ["paragraph","c"]
+      ],
+      "line": "a b c"
+    },
+    {
+      "name": "a heading with more hashes",
+      "text": "# a #\n# # b",
+      "blocks": [
+        ["heading","1","a #"],
+        ["heading","1","# b"]
+      ],
+      "line": "a # # b"
+    },
+    {
+      "name": "a heading and a tab",
+      "text": "#\ta",
+      "blocks": [
+        ["paragraph","#\ta"]
+      ],
+      "line": "# a"
+    },
+    {
+      "name": "bullets",
+      "text": "- one\n* two\n- three",
+      "blocks": [
+        ["item","1","-","one"],
+        ["item","1","*","two"],
+        ["item","1","-","three"]
+      ],
+      "line": "one two three"
+    },
+    {
+      "name": "numbers as typed",
+      "text": "1. one\n3. three\n12. twelve\n01. again",
+      "blocks": [
+        ["item","1","1.","one"],
+        ["item","1","3.","three"],
+        ["item","1","12.","twelve"],
+        ["item","1","01.","again"]
+      ],
+      "line": "1. one 3. three 12. twelve 01. again"
+    },
+    {
+      "name": "what is not a list",
+      "text": "-one\n*one\n1.one\n1) one\n123. one\n. one\n- \n-\n1.\n+ one\n• one\n -  one\n-- one\n--- ",
+      "blocks": [
+        ["paragraph","-one\n*one\n1.one\n1) one\n123. one\n. one\n- \n-\n1.\n+ one\n• one\n -  one\n-- one\n--- "]
+      ],
+      "line": "-one *one 1.one 1) one 123. one . one - - 1. + one • one - one -- one ---"
+    },
+    {
+      "name": "one more level",
+      "text": "- a\n  - b\n    - c\n          1. d\n * e",
+      "blocks": [
+        ["item","1","-","a"],
+        ["item","2","-","b"],
+        ["item","2","-","c"],
+        ["item","2","1.","d"],
+        ["paragraph"," * e"]
+      ],
+      "line": "a b c 1. d * e"
+    },
+    {
+      "name": "a list right after text, and text right after it",
+      "text": "Buy:\n- rice\n- salt\nThanks",
+      "blocks": [
+        ["paragraph","Buy:"],
+        ["item","1","-","rice"],
+        ["item","1","-","salt"],
+        ["paragraph","Thanks"]
+      ],
+      "line": "Buy: rice salt Thanks"
+    },
+    {
+      "name": "empty lines stay",
+      "text": "a\n\n\n- b\n\n- c\n\n\nd",
+      "blocks": [
+        ["paragraph","a\n\n"],
+        ["item","1","-","b"],
+        ["paragraph"],
+        ["item","1","-","c"],
+        ["paragraph","\n\nd"]
+      ],
+      "line": "a b c d"
+    },
+    {
+      "name": "marks inside list lines",
+      "text": "- **a**\n* *b*\n1. ||c|| `d`",
+      "blocks": [
+        ["item","1","-",["bold","a"]],
+        ["item","1","*",["italic","b"]],
+        ["item","1","1.",["spoiler","c"]," ",["code","d"]]
+      ],
+      "line": "a b 1. Hidden text d"
+    },
+    {
+      "name": "a star that starts a list or a mark",
+      "text": "* a*\n*a*\n**a** b\n* a",
+      "blocks": [
+        ["item","1","*","a*"],
+        ["paragraph",["italic","a"],"\n",["bold","a"]," b"],
+        ["item","1","*","a"]
+      ],
+      "line": "a* a a b a"
+    },
+    {
+      "name": "no mark from one block to the next",
+      "text": "- **a\n- b**\n# *c\nd* ~~e\n1. f~~",
+      "blocks": [
+        ["item","1","-","**a"],
+        ["item","1","-","b**"],
+        ["heading","1","*c"],
+        ["paragraph","d* ~~e"],
+        ["item","1","1.","f~~"]
+      ],
+      "line": "**a b** *c d* ~~e 1. f~~"
+    },
+    {
+      "name": "a mark over the lines before a list",
+      "text": "**a\nb**\n- c",
+      "blocks": [
+        ["paragraph",["bold","a\nb"]],
+        ["item","1","-","c"]
+      ],
+      "line": "a b c"
+    },
+    {
+      "name": "a spoiler over list lines stays hidden",
+      "text": "Films:\n||- one\n- two||",
+      "blocks": [
+        ["paragraph","Films:\n",["spoiler","- one\n- two"]]
+      ],
+      "line": "Films: Hidden text"
+    },
+    {
+      "name": "a spoiler that starts in a heading stays hidden",
+      "text": "# a ||b\nc|| d",
+      "blocks": [
+        ["paragraph","# a ",["spoiler","b\nc"]," d"]
+      ],
+      "line": "# a Hidden text d"
+    },
+    {
+      "name": "a spoiler beside a list",
+      "text": "||a\nb||\n- ||c||\nd ||e||",
+      "blocks": [
+        ["paragraph",["spoiler","a\nb"]],
+        ["item","1","-",["spoiler","c"]],
+        ["paragraph","d ",["spoiler","e"]]
+      ],
+      "line": "Hidden text Hidden text d Hidden text"
+    },
+    {
+      "name": "a list beside a code block",
+      "text": "- a\n```\n- b\n```\n- c",
+      "blocks": [
+        ["item","1","-","a"],
+        ["codeblock","","- b"],
+        ["item","1","-","c"]
+      ],
+      "line": "a - b c"
+    },
+    {
+      "name": "more spaces after the sign",
+      "text": "-   a\n#  b",
+      "blocks": [
+        ["item","1","-","  a"],
+        ["heading","1"," b"]
+      ],
+      "line": "a b"
+    },
+    {
+      "name": "a date and a price",
+      "text": "12. December\n3.50 is the price\n4500. Riel for a coffee",
+      "blocks": [
+        ["item","1","12.","December"],
+        ["paragraph","3.50 is the price\n4500. Riel for a coffee"]
+      ],
+      "line": "12. December 3.50 is the price 4500. Riel for a coffee"
+    },
+    {
+      "name": "empty text",
+      "text": "",
+      "blocks": [
+        ["paragraph",""]
+      ],
+      "line": ""
+    },
+    {
+      "name": "one space",
+      "text": " ",
+      "blocks": [
+        ["paragraph"," "]
+      ],
+      "line": ""
+    },
+    {
+      "name": "only line ends",
+      "text": "\n\n",
+      "blocks": [
+        ["paragraph","\n\n"]
+      ],
+      "line": ""
+    },
+    {
+      "name": "plain text",
+      "text": "Hello, how are you? 5 - 3 = 2; a|b; 100%; ~5 km; C# and C++",
+      "blocks": [
+        ["paragraph","Hello, how are you? 5 - 3 = 2; a|b; 100%; ~5 km; C# and C++"]
+      ],
+      "line": "Hello, how are you? 5 - 3 = 2; a|b; 100%; ~5 km; C# and C++"
+    },
+    {
+      "name": "spaces and line ends",
+      "text": "  a  b \n\n   c\t\n",
+      "blocks": [
+        ["paragraph","  a  b \n\n   c\t\n"]
+      ],
+      "line": "a b c"
+    },
+    {
+      "name": "html and entities",
+      "text": "<b>a</b> &amp; &#42; <script>",
+      "blocks": [
+        ["paragraph","<b>a</b> &amp; &#42; <script>"]
+      ],
+      "line": "<b>a</b> &amp; &#42; <script>"
+    },
+    {
+      "name": "quote and table signs",
+      "text": "> a\n| b | c |\n|---|---|\n==d== ^e^",
+      "blocks": [
+        ["paragraph","> a\n| b | c |\n|---|---|\n==d== ^e^"]
+      ],
+      "line": "> a | b | c | |---|---| ==d== ^e^"
+    },
+    {
+      "name": "Windows line ends",
+      "text": "# a\r\nb\r\n- c\r\n- d\r\n\r\ne",
+      "blocks": [
+        ["heading","1","a"],
+        ["paragraph","b"],
+        ["item","1","-","c"],
+        ["item","1","-","d"],
+        ["paragraph","\r\ne"]
+      ],
+      "line": "a b c d e"
+    },
+    {
+      "name": "Windows line ends around code",
+      "text": "a\r\n```js\r\nb\r\nc\r\n```\r\nd",
+      "blocks": [
+        ["paragraph","a"],
+        ["codeblock","js","b\r\nc"],
+        ["paragraph","d"]
+      ],
+      "line": "a b c d"
+    },
+    {
+      "name": "Windows line ends inside marks",
+      "text": "**a\r\nb** *c\r\nd* *\r\ne*",
+      "blocks": [
+        ["paragraph",["bold","a\r\nb"]," ",["italic","c\r\nd"]," *\r\ne*"]
+      ],
+      "line": "a b c d * e*"
+    },
+    {
+      "name": "Khmer with marks right beside it",
+      "text": "ខ្ញុំ**ស្រឡាញ់**ភាសា*ខ្មែរ*និង_ស្រុក_ខ្មែរ~~ចាស់~~||អាថ៌កំបាំង||`កូដ`។",
+      "blocks": [
+        ["paragraph","ខ្ញុំ",["bold","ស្រឡាញ់"],"ភាសា",["italic","ខ្មែរ"],"និង",["italic","ស្រុក"],"ខ្មែរ",["strike","ចាស់"],["spoiler","អាថ៌កំបាំង"],["code","កូដ"],"។"]
+      ],
+      "line": "ខ្ញុំស្រឡាញ់ភាសាខ្មែរនិងស្រុកខ្មែរចាស់Hidden textកូដ។"
+    },
+    {
+      "name": "Khmer heading and list",
+      "text": "# ចំណងជើង ញុំា\n- ត្រីប្រៃ\n  - ស្ត្រី\n1. ភ្នំពេញ\n១. មិនមែនបញ្ជី",
+      "blocks": [
+        ["heading","1","ចំណងជើង ញុំា"],
+        ["item","1","-","ត្រីប្រៃ"],
+        ["item","2","-","ស្ត្រី"],
+        ["item","1","1.","ភ្នំពេញ"],
+        ["paragraph","១. មិនមែនបញ្ជី"]
+      ],
+      "line": "ចំណងជើង ញុំា ត្រីប្រៃ ស្ត្រី 1. ភ្នំពេញ ១. មិនមែនបញ្ជី"
+    },
+    {
+      "name": "Khmer with zero width spaces",
+      "text": "សួស្តី\u200b**ពិភព\u200bលោក**\u200b",
+      "blocks": [
+        ["paragraph","សួស្តី\u200b",["bold","ពិភព\u200bលោក"],"\u200b"]
+      ],
+      "line": "សួស្តី\u200bពិភព\u200bលោក\u200b"
+    },
+    {
+      "name": "emoji with joined parts",
+      "text": "**👩\u200d👩\u200d👧\u200d👦** ||🇰🇭|| *👍🏽* ~~❤\ufe0f\u200d🔥~~ - 🏴󠁧󠁢󠁥󠁮󠁧󠁿",
+      "blocks": [
+        ["paragraph",["bold","👩\u200d👩\u200d👧\u200d👦"]," ",["spoiler","🇰🇭"]," ",["italic","👍🏽"]," ",["strike","❤\ufe0f\u200d🔥"]," - 🏴󠁧󠁢󠁥󠁮󠁧󠁿"]
+      ],
+      "line": "👩\u200d👩\u200d👧\u200d👦 Hidden text 👍🏽 ❤\ufe0f\u200d🔥 - 🏴󠁧󠁢󠁥󠁮󠁧󠁿"
+    },
+    {
+      "name": "the star of a keycap is no mark",
+      "text": "*\ufe0f⃣ a *\ufe0f⃣ b*c* **\ufe0f⃣ #\ufe0f⃣ 1\ufe0f⃣. a",
+      "blocks": [
+        ["paragraph","*\ufe0f⃣ a *\ufe0f⃣ b",["italic","c"]," **\ufe0f⃣ #\ufe0f⃣ 1\ufe0f⃣. a"]
+      ],
+      "line": "*\ufe0f⃣ a *\ufe0f⃣ bc **\ufe0f⃣ #\ufe0f⃣ 1\ufe0f⃣. a"
+    },
+    {
+      "name": "a mark before a joining sign is no mark",
+      "text": "*a*\u0301 b* c",
+      "blocks": [
+        ["paragraph",["italic","a*\u0301 b"]," c"]
+      ],
+      "line": "a*\u0301 b c"
+    },
+    {
+      "name": "right to left",
+      "text": "# שלום\n- **مرحبا** بالعالم\n1. ||שלום|| https://example.org/א",
+      "blocks": [
+        ["heading","1","שלום"],
+        ["item","1","-",["bold","مرحبا"]," بالعالم"],
+        ["item","1","1.",["spoiler","שלום"]," ",["link","https://example.org/א"]]
+      ],
+      "line": "שלום مرحبا بالعالم 1. Hidden text https://example.org/א"
+    },
+    {
+      "name": "direction signs stay",
+      "text": "\u200f**א**\u200e \u2067a\u2069",
+      "blocks": [
+        ["paragraph","\u200f",["bold","א"],"\u200e \u2067a\u2069"]
+      ],
+      "line": "\u200fא\u200e \u2067a\u2069"
+    },
+    {
+      "name": "Thai, Hindi and accents",
+      "text": "**ที่นี่** *नमस्ते* _é_ _e\u0301_",
+      "blocks": [
+        ["paragraph",["bold","ที่นี่"]," ",["italic","नमस्ते"]," ",["italic","é"]," ",["italic","e\u0301"]]
+      ],
+      "line": "ที่นี่ नमस्ते é e\u0301"
+    },
+    {
+      "name": "wide spaces",
+      "text": "*\u3000a* **\u00a0** -\u00a0a",
+      "blocks": [
+        ["paragraph",["italic","\u3000a"]," *",["italic","\u00a0*"]," -\u00a0a"]
+      ],
+      "line": "a * * - a"
+    }
+  ],
+  "long": [
+    {"name":"just short enough for marks","start":"**a** ","repeat":"x","length":20000,"blocks":1,"parts":3,"spoilers":0,"hidden":[]},
+    {"name":"one letter too long for marks","start":"**a** ","repeat":"x","length":20001,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"too long for marks, but with its link","start":"**a** https://example.org/x ","repeat":"# b\n","length":65536,"blocks":1,"parts":3,"spoilers":0,"hidden":[]},
+    {"name":"too long for marks, spoilers stay hidden","start":"**b** ||a **c** https://example.org/x|| ","repeat":"x","length":20001,"blocks":1,"parts":5,"spoilers":1,"hidden":["a **c** https://example.org/x"]},
+    {"name":"too long for marks, with bars that hide nothing","start":"`||` **a || b** ||c|| ```\n||\n``` ||d\n- e|| ","repeat":"x","length":20001,"blocks":1,"parts":7,"spoilers":2,"hidden":["c","d\n- e"]},
+    {"name":"too long for marks, a spoiler inside one list line","start":"- **a\n- ||b** c||\n","repeat":"x","length":20001,"blocks":1,"parts":4,"spoilers":1,"hidden":["b** c"]},
+    {"name":"too many list lines, a spoiler inside one of them","start":"- **a\n- ||b** c||\n","repeat":"- a\n","length":2000,"blocks":1,"parts":4,"spoilers":1,"hidden":["b** c"]},
+    {"name":"too long for marks, many spoilers","start":"","repeat":"||ស្រី|| a ","length":65536,"blocks":1,"parts":17874,"spoilers":5958,"hidden":["ស្រី","ស្រី","ស្រី"]},
+    {"name":"too many code blocks, spoilers stay hidden","start":"||a|| ","repeat":"```a||b```","length":2100,"blocks":1,"parts":3,"spoilers":1,"hidden":["a"]},
+    {"name":"the most list lines","start":"","repeat":"- a\n","length":800,"blocks":200,"parts":200,"spoilers":0,"hidden":[]},
+    {"name":"too many list lines","start":"","repeat":"- a\n","length":804,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"the most code blocks","start":"","repeat":"```a```","length":1400,"blocks":200,"parts":0,"spoilers":0,"hidden":[]},
+    {"name":"too many code blocks","start":"||x||","repeat":"```a```","length":1412,"blocks":1,"parts":3,"spoilers":1,"hidden":["x"]},
+    {"name":"too many list lines, spoilers stay hidden","start":"||x||\n","repeat":"- a\n","length":4000,"blocks":1,"parts":3,"spoilers":1,"hidden":["x"]},
+    {"name":"only *","start":"","repeat":"*","length":20000,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only *, 64 KiB","start":"","repeat":"*","length":65536,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only _","start":"","repeat":"_","length":20000,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only _, 64 KiB","start":"","repeat":"_","length":65536,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only |","start":"","repeat":"|","length":20000,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only |, 64 KiB","start":"","repeat":"|","length":65536,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only [","start":"","repeat":"[","length":20000,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only [, 64 KiB","start":"","repeat":"[","length":65536,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only `","start":"","repeat":"`","length":20000,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only `, 64 KiB","start":"","repeat":"`","length":65536,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only ~","start":"","repeat":"~","length":20000,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only ~, 64 KiB","start":"","repeat":"~","length":65536,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only - ","start":"","repeat":"- ","length":20000,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only - , 64 KiB","start":"","repeat":"- ","length":65536,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only * ","start":"","repeat":"* ","length":20000,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only * , 64 KiB","start":"","repeat":"* ","length":65536,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only - a\\n","start":"","repeat":"- a\n","length":20000,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only - a\\n, 64 KiB","start":"","repeat":"- a\n","length":65536,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only # a\\n","start":"","repeat":"# a\n","length":20000,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only # a\\n, 64 KiB","start":"","repeat":"# a\n","length":65536,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only 1. a\\n","start":"","repeat":"1. a\n","length":20000,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only 1. a\\n, 64 KiB","start":"","repeat":"1. a\n","length":65536,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only *a ","start":"","repeat":"*a ","length":20000,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only *a , 64 KiB","start":"","repeat":"*a ","length":65536,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only _a ","start":"","repeat":"_a ","length":20000,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only _a , 64 KiB","start":"","repeat":"_a ","length":65536,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only **a","start":"","repeat":"**a","length":20000,"blocks":1,"parts":9999,"spoilers":0,"hidden":[]},
+    {"name":"only **a, 64 KiB","start":"","repeat":"**a","length":65536,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only ||a\\n","start":"","repeat":"||a\n","length":20000,"blocks":1,"parts":7500,"spoilers":2500,"hidden":["a\n","a\n","a\n"]},
+    {"name":"only ||a\\n, 64 KiB","start":"","repeat":"||a\n","length":65536,"blocks":1,"parts":24576,"spoilers":8192,"hidden":["a\n","a\n","a\n"]},
+    {"name":"only `a\\n","start":"","repeat":"`a\n","length":20000,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only `a\\n, 64 KiB","start":"","repeat":"`a\n","length":65536,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only ```a","start":"","repeat":"```a","length":20000,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only ```a, 64 KiB","start":"","repeat":"```a","length":65536,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only a_","start":"","repeat":"a_","length":20000,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only a_, 64 KiB","start":"","repeat":"a_","length":65536,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only ~~||**","start":"","repeat":"~~||**","length":20000,"blocks":1,"parts":5000,"spoilers":833,"hidden":["**~~","**~~","**~~"]},
+    {"name":"only ~~||**, 64 KiB","start":"","repeat":"~~||**","length":65536,"blocks":1,"parts":8193,"spoilers":2731,"hidden":["**~~","**~~","**~~"]},
+    {"name":"only **~~||*_","start":"","repeat":"**~~||*_","length":20000,"blocks":1,"parts":8331,"spoilers":833,"hidden":["~~","~~","~~"]},
+    {"name":"only **~~||*_, 64 KiB","start":"","repeat":"**~~||*_","length":65536,"blocks":1,"parts":8191,"spoilers":2730,"hidden":["*_**~~","*_**~~","*_**~~"]},
+    {"name":"only (","start":"","repeat":"(","length":20000,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only (, 64 KiB","start":"","repeat":"(","length":65536,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only https://a.example/)))","start":"","repeat":"https://a.example/)))","length":20000,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only https://a.example/))), 64 KiB","start":"","repeat":"https://a.example/)))","length":65536,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only https://","start":"","repeat":"https://","length":20000,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only https://, 64 KiB","start":"","repeat":"https://","length":65536,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only ||a||\\n- b\\n","start":"","repeat":"||a||\n- b\n","length":20000,"blocks":1,"parts":6000,"spoilers":2000,"hidden":["a","a","a"]},
+    {"name":"only ||a||\\n- b\\n, 64 KiB","start":"","repeat":"||a||\n- b\n","length":65536,"blocks":1,"parts":19662,"spoilers":6554,"hidden":["a","a","a"]},
+    {"name":"only    \\n","start":"","repeat":"   \n","length":20000,"blocks":1,"parts":1,"spoilers":0,"hidden":[]},
+    {"name":"only    \\n, 64 KiB","start":"","repeat":"   \n","length":65536,"blocks":1,"parts":1,"spoilers":0,"hidden":[]}
+  ]
+}
