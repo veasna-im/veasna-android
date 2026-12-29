@@ -113,7 +113,7 @@ private val QUICK = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (group: Boolean) -> Unit, onMember: (rootHex: String) -> Unit = {}) {
+fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (group: Boolean) -> Unit, onMember: (rootHex: String) -> Unit = {}, at: Long? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val events = changes(engine) { it.contactHex == rootHex || it.kind == "refresh" }
@@ -136,7 +136,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     // Stickers (PROTOCOL §5.6): the panel, and a pack open in its sheet.
     var stickers by remember { mutableStateOf(false) }
     var packSheet by remember { mutableStateOf<Triple<String, String, List<String>>?>(null) }
-    val place = rememberChatPlace(engine, rootHex, tick)
+    val place = rememberChatPlace(engine, rootHex, tick, at) { error = it }
     // Your own pins (PROTOCOL §7.4).
     val pinsLoad by load(tick) { engine.messenger.pinnedMessages(rootHex) }
     val pins = pinsLoad?.getOrNull().orEmpty()
@@ -178,9 +178,10 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     }
 
     DisposableEffect(rootHex) {
-        engine.openChat = rootHex
+        val screen = Any()
+        engine.openChat.opened(rootHex, screen)
         Notifier.clear(context, rootHex)
-        onDispose { if (engine.openChat == rootHex) engine.openChat = null }
+        onDispose { engine.openChat.closed(screen) }
     }
     val shown = remember(page) { rowsOf(page) }
     val atNewest = place.following && page?.moreAfter == false

@@ -40,6 +40,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -207,7 +209,7 @@ private fun Nav(engine: Engine, open: Boolean, pending: androidx.compose.runtime
         composable("chats") {
             ChatsScreen(
                 engine,
-                onOpen = { nav.navigate("chat/$it") },
+                onOpen = { hex, at -> nav.navigate(if (at == null) "chat/$hex" else "chat/$hex?at=$at") },
                 onAdd = { nav.navigate("add") },
                 onAddLink = { nav.navigate("addlink") },
                 onNewGroup = { nav.navigate("group-new") },
@@ -222,11 +224,12 @@ private fun Nav(engine: Engine, open: Boolean, pending: androidx.compose.runtime
         composable("nearby/{key}") { e ->
             NearbyChatScreen(engine, e.arguments?.getString("key").orEmpty(), onBack = { nav.popBackStack() })
         }
-        composable("chat/{hex}") { e ->
+        // `at`: the message to open it at; 0 is none.
+        composable("chat/{hex}?at={at}", arguments = listOf(navArgument("at") { type = NavType.LongType; defaultValue = 0L })) { e ->
             val hex = e.arguments?.getString("hex") ?: ""
             ChatScreen(engine, hex, onBack = { nav.popBackStack() }, onPerson = { group ->
                 nav.navigate(if (group) "group/$hex" else "person/$hex")
-            }, onMember = { member -> nav.navigate("person/$member") })
+            }, onMember = { member -> nav.navigate("person/$member") }, at = e.arguments?.getLong("at")?.takeIf { it > 0 })
         }
         composable("group-new") {
             GroupScreen(engine, null, onBack = { nav.popBackStack() }) { uid ->

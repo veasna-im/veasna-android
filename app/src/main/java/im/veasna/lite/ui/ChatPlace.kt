@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -72,13 +73,13 @@ internal class StayAtEnd(private val near: Int) {
     }
 }
 
-/** Where the person is in a chat, and the messages around that place. [near]: see [StayAtEnd]. */
+/** Where the person is in a chat, and the messages around that place. [start]: the message it opens at; null: the newest. [near]: see [StayAtEnd]. */
 @Stable
-class ChatPlace(val pages: ChatPages, val list: LazyListState, near: Int) {
+class ChatPlace(val pages: ChatPages, val list: LazyListState, near: Int, private val start: Long? = null) {
     private val end = StayAtEnd(near)
 
     /** The chat is at its newest message and stays there, also when new ones come. */
-    var following by mutableStateOf(true)
+    var following by mutableStateOf(start == null)
         private set
 
     /** The newest message, while it is shown to its lower end: so far the person has read. */
@@ -96,6 +97,17 @@ class ChatPlace(val pages: ChatPages, val list: LazyListState, near: Int) {
     private fun inView(): List<Long> = list.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? Long }
 
     private fun place(): Long? = target ?: if (following) null else inView().let { it.getOrNull(it.size / 2) }
+
+    /** Loads the messages for the first time. Gives what to tell the person, if anything. */
+    suspend fun open(): String? {
+        val said = start?.let { goTo(it) }
+        if (pages.page == null) {
+            // Nothing to open there: at the newest.
+            following = true
+            refresh()
+        }
+        return said
+    }
 
     /** Reads the messages again after a change. */
     suspend fun refresh(): ChatPages.Asked {
@@ -197,17 +209,25 @@ internal fun rowOf(page: MessagePageView?, id: Long): Int {
     return rowsOf(page).indexOfFirst { it.id == shownBy }
 }
 
-/** The messages of a chat, read again at every [tick] and as the person scrolls. */
+/**
+ * The messages of a chat, read again at every [tick] and as the person scrolls. [at]: the message the
+ * chat opens at, once; coming back to it from another screen is at the newest, as always.
+ */
 @Composable
-fun rememberChatPlace(engine: Engine, rootHex: String, tick: Int): ChatPlace {
+fun rememberChatPlace(engine: Engine, rootHex: String, tick: Int, at: Long?, onTrouble: (String) -> Unit): ChatPlace {
+    var opened by rememberSaveable(rootHex) { mutableStateOf(false) }
     val list = rememberLazyListState()
     val near = with(LocalDensity.current) { 40.dp.roundToPx() }
     val place = remember(engine, rootHex) {
-        ChatPlace(ChatPages { at, before, after -> engine.messenger.messagesAt(rootHex, at, before, after) }, list, near)
+        ChatPlace(ChatPages { at, before, after -> engine.messenger.messagesAt(rootHex, at, before, after) }, list, near, at.takeUnless { opened })
     }
     val ticks by rememberUpdatedState(tick)
     // One read at a time; changes that come meanwhile are one more.
-    LaunchedEffect(place) { snapshotFlow { ticks }.collect { place.refresh() } }
+    LaunchedEffect(place) {
+        opened = true
+        place.open()?.let(onTrouble)
+        snapshotFlow { ticks }.collect { place.refresh() }
+    }
     LaunchedEffect(place) {
         snapshotFlow { listOf(list.layoutInfo, list.isScrollInProgress, list.lastScrolledBackward, place.target) }.collect { place.moved() }
     }

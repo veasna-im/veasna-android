@@ -51,7 +51,7 @@ class Engine(private val context: Context) {
     val status: StateFlow<AppStatus?> = _status
 
     /** The chat on screen, so its messages don't also make a notification. */
-    @Volatile var openChat: String? = null
+    val openChat = OpenChat()
 
     /** Text typed in a chat but not sent, by chat. */
     val drafts = Drafts(scope, { messenger.draft(it) }, { chat, text -> messenger.setDraft(chat, text) })
