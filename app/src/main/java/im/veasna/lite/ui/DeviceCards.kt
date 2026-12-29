@@ -107,8 +107,8 @@ fun DeviceCards(engine: Engine, onDevices: (remove: String?) -> Unit) {
 }
 
 @Composable
-private fun CardOnTop(title: String, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+internal fun CardOnTop(title: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Card(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 title,
@@ -121,7 +121,7 @@ private fun CardOnTop(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Line(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium)
+internal fun Line(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium)
 
 @Composable
 private fun Names(devices: List<DeviceView>, line: (DeviceView) -> String) {
@@ -137,7 +137,7 @@ private fun Names(devices: List<DeviceView>, line: (DeviceView) -> String) {
 
 /** The answers, one after another, or below each other when the text is large. */
 @Composable
-private fun Answers(buttons: @Composable () -> Unit) {
+internal fun Answers(buttons: @Composable () -> Unit) {
     FlowRow(
         Modifier.fillMaxWidth().heightIn(min = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),

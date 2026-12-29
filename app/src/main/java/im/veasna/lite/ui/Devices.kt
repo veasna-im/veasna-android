@@ -45,13 +45,13 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
-internal fun nameOf(d: DeviceView): String = d.name.ifBlank {
-    when (d.kind) {
-        "android" -> "Android phone or tablet"
-        "ios" -> "iPhone or iPad"
-        "computer" -> "Computer"
-        else -> "Another device"
-    }
+internal fun nameOf(d: DeviceView): String = d.name.ifBlank { kindOf(d.kind) }
+
+internal fun kindOf(kind: String): String = when (kind) {
+    "android" -> "Android phone or tablet"
+    "ios" -> "iPhone or iPad"
+    "computer" -> "Computer"
+    else -> "Another device"
 }
 
 internal fun dayOf(ms: Long): String = DateFormat.getDateInstance().format(Date(ms))

@@ -63,6 +63,7 @@ import im.veasna.lite.ui.QuickDropScreen
 import im.veasna.lite.ui.NearbyScreen
 import im.veasna.lite.ui.NearbyChatScreen
 import im.veasna.lite.ui.ErrorText
+import im.veasna.lite.ui.FirstWritingCard
 import im.veasna.lite.ui.GroupScreen
 import im.veasna.lite.ui.chatList
 import im.veasna.lite.ui.LinkThisPhoneScreen
@@ -72,7 +73,9 @@ import im.veasna.lite.ui.RestoreScreen
 import im.veasna.lite.ui.SettingsScreen
 import im.veasna.lite.ui.VeasnaTheme
 import im.veasna.lite.ui.WelcomeScreen
+import im.veasna.lite.ui.attempt
 import im.veasna.lite.ui.load
+import im.veasna.lite.ui.rememberFirstWriting
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -230,7 +233,8 @@ private fun Nav(engine: Engine, open: Boolean, pending: androidx.compose.runtime
             val hex = e.arguments?.getString("hex") ?: ""
             ChatScreen(engine, hex, onBack = { nav.popBackStack() }, onPerson = { group ->
                 nav.navigate(if (group) "group/$hex" else "person/$hex")
-            }, onMember = { member -> nav.navigate("person/$member") }, at = e.arguments?.getLong("at")?.takeIf { it > 0 })
+            }, onMember = { member -> nav.navigate("person/$member") }, at = e.arguments?.getLong("at")?.takeIf { it > 0 },
+                onDevices = { remove -> nav.navigate("devices" + if (remove == null) "" else "?remove=$remove") })
         }
         composable("group-new") {
             GroupScreen(engine, null, onBack = { nav.popBackStack() }) { uid ->
@@ -238,7 +242,11 @@ private fun Nav(engine: Engine, open: Boolean, pending: androidx.compose.runtime
             }
         }
         composable("group/{hex}") { e ->
-            GroupScreen(engine, e.arguments?.getString("hex"), onBack = { nav.popBackStack() }) { uid ->
+            GroupScreen(
+                engine, e.arguments?.getString("hex"), onBack = { nav.popBackStack() },
+                onDevices = { remove -> nav.navigate("devices" + if (remove == null) "" else "?remove=$remove") },
+                onGone = { nav.popBackStack("chats", inclusive = false) },
+            ) { uid ->
                 nav.navigate("chat/$uid") { popUpTo("chats") }
             }
         }
@@ -318,6 +326,9 @@ private val shared = mutableStateOf<Shared?>(null)
 private fun ShareScreen(engine: Engine, nav: NavHostController) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+    // A group may have a question about a device first (PROTOCOL §7.2.4).
+    val first = rememberFirstWriting(engine)
+    var about by remember { mutableStateOf("") }
     val contacts by load(Unit) {
         val (all, groups) = chatList(engine)
         all.filter { it.state == "approved" && groups[it.rootHex]?.left != true }
@@ -337,6 +348,7 @@ private fun ShareScreen(engine: Engine, nav: NavHostController) {
     Scaffold(topBar = { Bar("Send to", onBack = { nav.popBackStack() }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState())) {
             ErrorText(error)
+            FirstWritingCard(first, scope, group = about) { remove -> nav.navigate("devices" + if (remove == null) "" else "?remove=$remove") }
             if (busy) Text("Getting the files ready…", modifier = Modifier.padding(horizontal = 16.dp))
             val mine = devices?.getOrNull().orEmpty()
             if (mine.isNotEmpty()) {
@@ -370,18 +382,21 @@ private fun ShareScreen(engine: Engine, nav: NavHostController) {
                 ListItem(
                     headlineContent = { Text(c.name) },
                     modifier = Modifier.clickable {
+                        about = c.name
                         scope.launch {
-                            try {
-                                for (uri in files) {
-                                    withContext(Dispatchers.IO) { im.veasna.lite.ui.sendUriStreamed(engine, context, c.rootHex, uri) }
+                            attempt({ error = it }) {
+                                first.before(c.rootHex, "share") {
+                                    attempt({ error = it }) {
+                                        for (uri in files) {
+                                            withContext(Dispatchers.IO) { im.veasna.lite.ui.sendUriStreamed(engine, context, c.rootHex, uri) }
+                                        }
+                                        if (files.isEmpty() && !what?.text.isNullOrBlank()) {
+                                            engine.messenger.sendText(c.rootHex, what?.text.orEmpty(), null)
+                                        }
+                                        shared.value = null
+                                        nav.navigate("chat/${c.rootHex}") { popUpTo("chats") }
+                                    }
                                 }
-                                if (files.isEmpty() && !what?.text.isNullOrBlank()) {
-                                    engine.messenger.sendText(c.rootHex, what.text.orEmpty(), null)
-                                }
-                                shared.value = null
-                                nav.navigate("chat/${c.rootHex}") { popUpTo("chats") }
-                            } catch (e: Exception) {
-                                error = e.plain
                             }
                         }
                     },

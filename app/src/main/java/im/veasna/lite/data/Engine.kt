@@ -71,6 +71,12 @@ class Engine(private val context: Context) {
             set(value) = prefs.edit { putBoolean("checked", value) }
     })
 
+    /** The question before the first writing in a group from a device not known here (PROTOCOL §7.2.4). */
+    val groupAnswers = object : GroupAnswers {
+        override suspend fun question(group: String) = messenger.groupQuestion(group)
+        override suspend fun answer(device: String, yes: Boolean) = messenger.answerGroupDevice(device, yes)
+    }
+
     /** The app is on screen. */
     @Volatile var foreground = false
 
