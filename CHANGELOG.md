@@ -6,11 +6,17 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 
 ### New
 
+- **All your older messages.** Scroll up and older messages load by themselves, back to the start of the chat. What you're reading stays in its place, and *Newest messages* takes you back down.
+- **Go to any quoted message.** A tap goes there, however old the message is, and you can read on from there in both directions.
+- **Search finds messages in groups too**, with the group and who wrote it. A tap on a message opens the chat right there, and you can read on from it in both directions.
+- **Pinned messages.** Pin a message from its menu, and it stands above the chat, one tap away. Your pins are on all your devices, also the ones made in the desktop app. Nobody else sees them.
 - **Formatted text in messages.** Bold, italic, strike, spoilers and code now look like they do in the desktop app, and links can be tapped. Headings and lists are new: start a line with `# `, `## ` or `### ` for a heading, with `- ` or `* ` for a bullet, or with a number like `1. `. Two spaces before a list line move it in. What you send and copy stays exactly what you typed.
 - **Hidden text.** A spoiler stays covered until you tap it, and a second tap covers it again. TalkBack says that text is hidden and doesn't read it out before you show it.
 
 ### Improved
 
+- **Read when you've seen it.** A chat counts as read when its newest message is on your screen, not while you're looking at older ones.
+- **A file that couldn't be sent takes no space.** What the app had already prepared of it is removed.
 - **Tidier chat list and quotes.** They show the words of a message without its marks, and *Hidden text* instead of a spoiler.
 - **A new card for links.** The page's picture runs over the whole width, and a tap anywhere on the page opens it. The site's name and ✕ are below. Nothing is loaded before you tap *Show preview*, as before.
 - **Captions show.** The text sent with a single photo or file is now shown under it.

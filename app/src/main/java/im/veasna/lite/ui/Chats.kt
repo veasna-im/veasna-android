@@ -59,8 +59,12 @@ import androidx.compose.ui.unit.dp
 import im.veasna.core.ContactView
 import im.veasna.core.GroupView
 import im.veasna.core.MessageView
+import im.veasna.core.SearchHitView
 import im.veasna.lite.data.Engine
+import im.veasna.lite.data.plain
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** What the last message of a chat says, in a few words. */
@@ -77,7 +81,8 @@ fun preview(m: MessageView?): String = when {
 @Composable
 fun ChatsScreen(
     engine: Engine,
-    onOpen: (String) -> Unit,
+    /** Opens a chat, at a message when one was found. */
+    onOpen: (rootHex: String, at: Long?) -> Unit,
     onAdd: () -> Unit,
     onAddLink: () -> Unit,
     onNewGroup: () -> Unit,
@@ -154,7 +159,7 @@ fun ChatsScreen(
             }
             LazyColumn(Modifier.fillMaxSize()) {
                 items(visible, key = { it.rootHex }) { c ->
-                    ChatRow(engine, c, groups[c.rootHex]) { onOpen(c.rootHex) }
+                    ChatRow(engine, c, groups[c.rootHex]) { onOpen(c.rootHex, null) }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
@@ -257,13 +262,35 @@ fun ConnectionLine(engine: Engine) {
     )
 }
 
+/** A message that was found: in a group, who wrote it stands first. */
+internal fun foundLine(group: Boolean, sender: String, outgoing: Boolean, words: String): String =
+    if (group && !outgoing) sender.ifBlank { "Someone" } + ": " + words else words
+
 @Composable
-private fun SearchPane(engine: Engine, query: String, onQuery: (String) -> Unit, onOpen: (String) -> Unit) {
-    val hits by load(query) {
+private fun SearchPane(engine: Engine, query: String, onQuery: (String) -> Unit, onOpen: (String, Long?) -> Unit) {
+    // The last answer, and what was asked.
+    var answer by remember { mutableStateOf<Pair<String, List<SearchHitView>>?>(null) }
+    var trouble by remember { mutableStateOf<String?>(null) }
+    val asked = query.trim()
+    // Starts when the person stops typing. A new letter ends the one before, so an old answer never counts.
+    LaunchedEffect(asked) {
+        trouble = null
+        if (asked.length < 2) {
+            answer = null
+            return@LaunchedEffect
+        }
         delay(250)
-        if (query.trim().length < 2) emptyList() else engine.messenger.search(query.trim())
+        try {
+            val found = engine.messenger.search(asked)
+            ensureActive()
+            answer = asked to found
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            trouble = e.plain
+        }
     }
-    val contacts by load(Unit) { engine.messenger.contacts() }
+    val chats by load(Unit) { chatList(engine) }
     OutlinedTextField(
         value = query,
         onValueChange = onQuery,
@@ -271,31 +298,33 @@ private fun SearchPane(engine: Engine, query: String, onQuery: (String) -> Unit,
         singleLine = true,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
     )
-    val q = query.trim().lowercase()
-    val people = if (q.length < 2) emptyList() else contacts?.getOrNull().orEmpty().filter { it.state != "blocked" && it.name.lowercase().contains(q) }
-    val found = hits?.getOrNull().orEmpty()
+    ErrorText(trouble)
+    val q = asked.lowercase()
+    val groups = chats?.getOrNull()?.second.orEmpty()
+    val people = if (q.length < 2) emptyList() else chats?.getOrNull()?.first.orEmpty().filter { it.state != "blocked" && it.name.lowercase().contains(q) }
+    val found = answer?.second.orEmpty()
     LazyColumn(Modifier.fillMaxSize()) {
         if (people.isNotEmpty()) {
-            item { Box(Modifier.padding(horizontal = 16.dp)) { SectionTitle("Contacts") } }
-            items(people, key = { "p" + it.rootHex }) { c -> ChatRow(engine, c) { onOpen(c.rootHex) } }
+            item { Box(Modifier.padding(horizontal = 16.dp)) { SectionTitle("Chats") } }
+            items(people, key = { "p" + it.rootHex }) { c -> ChatRow(engine, c, groups[c.rootHex]) { onOpen(c.rootHex, null) } }
         }
         if (found.isNotEmpty()) {
             item { Box(Modifier.padding(horizontal = 16.dp)) { SectionTitle("Messages") } }
             items(found, key = { "m" + it.message.id }) { h ->
                 Column(
-                    Modifier.fillMaxWidth().clickable { onOpen(h.rootHex) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().clickable { onOpen(h.rootHex, h.message.id) }.padding(horizontal = 16.dp, vertical = 10.dp),
                 ) {
                     Row {
                         Text(h.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                         Text(timeOf(h.message.hlcMs), style = MaterialTheme.typography.bodySmall, color = LocalTokens.current.text2)
                     }
-                    Text(preview(h.message), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                    Text(foundLine(h.group, h.sender, h.message.outgoing, preview(h.message)), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
-        if (q.length >= 2 && people.isEmpty() && found.isEmpty() && hits != null) {
-            item { Centered { Text("Nothing found for \"${query.trim()}\".") } }
+        if (q.length >= 2 && people.isEmpty() && found.isEmpty() && trouble == null) {
+            item { Centered { Text(if (answer?.first == asked) "Nothing found for \"$asked\"." else "Searching…") } }
         }
     }
 }

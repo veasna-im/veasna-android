@@ -58,7 +58,7 @@ object Notifier {
         if (!settings.notify) return
         when (event.kind) {
             "message" -> {
-                if (engine.foreground && engine.openChat == event.contactHex) return
+                if (engine.foreground && engine.openChat.chat == event.contactHex) return
                 engine.launch {
                     val alert = engine.messenger.alertFor(event.contactHex, event.id, settings.notifyText) ?: return@launch
                     post(context, event.contactHex, alert.title, alert.body)

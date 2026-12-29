@@ -1,7 +1,6 @@
 package im.veasna.lite.ui
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -31,10 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListLayoutInfo
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -49,6 +45,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Shortcut
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -75,7 +72,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
@@ -85,7 +81,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
@@ -93,18 +88,21 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import im.veasna.core.ContactView
 import im.veasna.core.GroupView
 import im.veasna.core.MessageView
 import im.veasna.core.StickerView
 import im.veasna.core.StatusView
 import im.veasna.lite.Notifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import im.veasna.lite.data.Engine
+import im.veasna.lite.data.answered
+import im.veasna.lite.data.rowsOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.semantics.Role
@@ -115,7 +113,7 @@ private val QUICK = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (group: Boolean) -> Unit, onMember: (rootHex: String) -> Unit = {}) {
+fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (group: Boolean) -> Unit, onMember: (rootHex: String) -> Unit = {}, at: Long? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val events = changes(engine) { it.contactHex == rootHex || it.kind == "refresh" }
@@ -127,7 +125,6 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     val memberPics = memberPicsLoad?.getOrNull().orEmpty()
     val groupLoad by load(tick) { engine.messenger.groups().firstOrNull { it.uidHex == rootHex } }
     val group = groupLoad?.getOrNull()
-    val messages by load(tick) { engine.messenger.messages(rootHex, 500u) }
     var text by remember(rootHex) { mutableStateOf(engine.drafts.now(rootHex)) }
     var replyTo by remember { mutableStateOf<MessageView?>(null) }
     var editing by remember { mutableStateOf<MessageView?>(null) }
@@ -139,11 +136,23 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     // Stickers (PROTOCOL §5.6): the panel, and a pack open in its sheet.
     var stickers by remember { mutableStateOf(false) }
     var packSheet by remember { mutableStateOf<Triple<String, String, List<String>>?>(null) }
+    val place = rememberChatPlace(engine, rootHex, tick, at) { error = it }
+    // Your own pins (PROTOCOL §7.4).
+    val pinsLoad by load(tick) { engine.messenger.pinnedMessages(rootHex) }
+    val pins = pinsLoad?.getOrNull().orEmpty()
+    val pin: (Long, Boolean) -> Unit = { id, on ->
+        scope.launch {
+            attempt({ error = it }) {
+                if (on) engine.messenger.pinMessage(rootHex, id) else engine.messenger.unpinMessage(rootHex, id)
+                again++
+            }
+        }
+    }
     val sendSticker: (StickerView) -> Unit = { st ->
         val reply = replyTo
         replyTo = null
         if (Stickers.singleEmoji(text) == st.emoji) text = ""
-        scope.launch { attempt({ error = it }) { engine.messenger.sendSticker(rootHex, st, reply?.id); again++ } }
+        scope.launch { attempt({ error = it }) { engine.messenger.sendSticker(rootHex, st, reply?.id); error = place.toNewest(); again++ } }
     }
     // Keep what is typed for when this chat opens again. While editing, the box holds an old message.
     LaunchedEffect(rootHex, text, editing) {
@@ -155,9 +164,9 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     }
     // Leaves editing, back to what was typed before it.
     val stopEditing = { if (editing != null) { editing = null; text = engine.drafts.now(rootHex) } }
-    val listState = rememberLazyListState()
     val c = contact?.getOrNull() ?: group?.asChat()
-    val list = messages?.getOrNull().orEmpty()
+    val page = place.pages.page
+    val list = page?.messages.orEmpty()
     // PROTOCOL §9.8: online / last seen for a 1:1 chat, asked again every minute while it's open.
     var status by remember(rootHex) { mutableStateOf<StatusView?>(null) }
     val approved = group == null && contact?.getOrNull()?.state == "approved"
@@ -169,35 +178,24 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     }
 
     DisposableEffect(rootHex) {
-        engine.openChat = rootHex
+        val screen = Any()
+        engine.openChat.opened(rootHex, screen)
         Notifier.clear(context, rootHex)
-        onDispose { if (engine.openChat == rootHex) engine.openChat = null }
+        onDispose { engine.openChat.closed(screen) }
     }
-    // Read while on screen: the contact sees ✓✓ (PROTOCOL §4.5).
-    // An album shows once, at its first item (PROTOCOL §5.2).
-    val shown = list.filter { it.albumId == 0L || it.albumId == it.id }
-    var newest by remember(rootHex) { mutableStateOf<Long?>(null) }
-    LaunchedEffect(list.size, list.lastOrNull()?.id) {
-        val last = shown.lastOrNull()
-        if (last != null) {
-            if (goToNewest(newest, last.id, last.outgoing)) listState.toEnd(shown.size)
-            newest = last.id
-        }
-        if (engine.foreground && c?.state == "approved") runCatching { engine.messenger.markRead(rootHex) }
-    }
-    // At the end it stays there: for new messages, rows that get their real height late, the keyboard.
-    val near = with(LocalDensity.current) { 40.dp.roundToPx() }
-    LaunchedEffect(listState, rootHex, near) {
-        val end = StayAtEnd(near)
-        snapshotFlow { Triple(listState.layoutInfo, listState.isScrollInProgress, listState.lastScrolledBackward) }
-            .collect { (info, scrolling, up) ->
-                val below = below(info) ?: return@collect
-                if (end.moved(below, scrolling, up)) listState.toEnd(info.totalItemsCount)
-            }
+    val shown = remember(page) { rowsOf(page) }
+    val atNewest = place.following && page?.moreAfter == false
+    // Read up to the newest message once it is shown to its end: the contact sees ✓✓ (PROTOCOL §4.5).
+    // One that came since then isn't marked. Only while this screen is in front, or when it is again.
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(place.seen, c?.state, owner) {
+        val seen = place.seen
+        if (seen == null || c?.state != "approved") return@LaunchedEffect
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) { runCatching { engine.messenger.markReadTo(rootHex, seen) } }
     }
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) scope.launch { attempt({ error = it }) { sendUri(engine, context, rootHex, uri); again++ } }
+        if (uri != null) scope.launch { attempt({ error = it }) { sendUri(engine, context, rootHex, uri); error = place.toNewest(); again++ } }
     }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) recording = true
@@ -258,18 +256,31 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).imePadding()) {
             if (c?.state == "requested_in") RequestCard(engine, c) {}
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
-                itemsIndexed(shown, key = { _, it -> it.id }) { i, m ->
-                    val album = if (m.albumId == 0L) emptyList() else list.filter { it.albumId == m.albumId }
-                    // Groups: the name on the first message of one person's run, their picture beside the last.
-                    val place = if (group != null && !m.outgoing) RunPlace(
-                        first = !sameRun(shown.getOrNull(i - 1), m),
-                        last = !sameRun(m, shown.getOrNull(i + 1)),
-                        picture = memberPics[m.senderHex],
-                    ) else null
-                    Bubble(engine, rootHex, m, list.firstOrNull { it.id == m.replyToId }, group, album, onChanged = { again++ },
-                        onOpenPack = { st -> packSheet = Triple(st.src, st.pack, st.relays) }, place = place,
-                        onMember = { onMember(m.senderHex) }) { menu = m }
+            if (c?.state == "approved") PinBar(rootHex, pins, onGo = { id -> scope.launch { error = place.goTo(id) } }, onUnpin = { id -> pin(id, false) })
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(Modifier.fillMaxSize(), state = place.list, contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
+                    // Always there, also when it's empty: a message's row is one further down (ChatPlace).
+                    item(key = "older") { ChatEnd(older = true, page, place.pages.failed) { again++ } }
+                    itemsIndexed(shown, key = { _, it -> it.id }) { i, m ->
+                        val album = if (m.albumId == 0L) emptyList() else list.filter { it.albumId == m.albumId }
+                        // Groups: the name on the first message of one person's run, their picture beside the last.
+                        val run = if (group != null && !m.outgoing) RunPlace(
+                            first = !sameRun(shown.getOrNull(i - 1), m),
+                            last = !sameRun(m, shown.getOrNull(i + 1)),
+                            picture = memberPics[m.senderHex],
+                        ) else null
+                        val color = if (place.flash == m.id) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+                        Box(Modifier.background(color, RoundedCornerShape(14.dp))) {
+                            Bubble(engine, rootHex, m, answered(page, m.replyToId), group, album, pinned = pins.any { it.id == m.id }, onChanged = { again++ },
+                                onOpenPack = { st -> packSheet = Triple(st.src, st.pack, st.relays) }, place = run,
+                                onMember = { onMember(m.senderHex) },
+                                onQuote = { id -> scope.launch { error = place.goTo(id) } }) { menu = m }
+                        }
+                    }
+                    item(key = "newer") { ChatEnd(older = false, page, place.pages.failed) { again++ } }
+                }
+                if (page != null && !atNewest) ToNewest(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+                    scope.launch { error = place.toNewest() }
                 }
             }
             if (c?.state == "requested_out") {
@@ -314,6 +325,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
                             scope.launch {
                                 attempt({ error = it }) {
                                     engine.messenger.sendVoice(rootHex, bytes, "audio/mp4", ms.toULong(), levels)
+                                    error = place.toNewest()
                                     again++
                                 }
                             }
@@ -368,6 +380,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
                                         again++
                                     } else {
                                         engine.messenger.sendText(rootHex, body, reply?.id)
+                                        error = place.toNewest()
                                         again++
                                     }
                                 }
@@ -402,6 +415,8 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
             if (!m.deleted) {
                 SheetItem(Icons.AutoMirrored.Filled.Reply, "Reply") { menu = null; stopEditing(); replyTo = m }
                 if (m.text.isNotBlank()) SheetItem(Icons.Filled.ContentCopy, "Copy text") { menu = null; clipboard.setText(AnnotatedString(m.text)) }
+                val pinned = pins.any { it.id == m.id }
+                SheetItem(Icons.Filled.PushPin, if (pinned) "Unpin" else "Pin") { menu = null; pin(m.id, !pinned) }
                 SheetItem(Icons.Filled.Shortcut, "Forward") { menu = null; forwarding = m }
                 val f = m.file
                 if (f != null && f.available) {
@@ -435,41 +450,6 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     }
     forwarding?.let { f -> ForwardDialog(engine, f, rootHex) { forwarding = null; error = it } }
 }
-
-/** Whether the chat goes to its newest message from anywhere: when it opens, and for one you sent. */
-internal fun goToNewest(before: Long?, last: Long, outgoing: Boolean): Boolean =
-    before == null || (last != before && outgoing)
-
-/**
- * Whether the chat is at its end, and so stays there. Only the person's own scrolling to older
- * messages leaves it. [near]: this close still counts as the end, in pixels.
- */
-internal class StayAtEnd(private val near: Int) {
-    private var here = true
-    private var was = 0
-
-    /**
-     * The list moved or something changed size. [below]: what is under the visible part, in pixels.
-     * [up]: the last scrolling went to older messages. Gives whether to go back to the end.
-     */
-    fun moved(below: Int, scrolling: Boolean, up: Boolean): Boolean {
-        here = below <= near || (here && !(scrolling && up))
-        // A small move by hand isn't pulled back; what grows after it is.
-        val back = here && !scrolling && below > 0 && (below > near || below > was)
-        was = below
-        return back
-    }
-}
-
-/** What is under the visible part of the list, in pixels; null when no row is drawn. */
-private fun below(info: LazyListLayoutInfo): Int? {
-    val last = info.visibleItemsInfo.lastOrNull() ?: return null
-    if (last.index < info.totalItemsCount - 1) return Int.MAX_VALUE
-    return last.offset + last.size - (info.viewportEndOffset - info.afterContentPadding)
-}
-
-/** To the lower end of the last of [rows], however tall it is: the list stops at its end by itself. */
-private fun LazyListState.toEnd(rows: Int) = requestScrollToItem(rows - 1, 1_000_000)
 
 @Composable
 private fun SheetItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
@@ -516,10 +496,12 @@ private fun Bubble(
     reply: MessageView?,
     group: GroupView?,
     album: List<MessageView>,
+    pinned: Boolean,
     onChanged: () -> Unit,
     onOpenPack: (StickerView) -> Unit,
     place: RunPlace? = null,
     onMember: () -> Unit = {},
+    onQuote: (Long) -> Unit = {},
     onMenu: () -> Unit,
 ) {
     val t = LocalTokens.current
@@ -538,6 +520,7 @@ private fun Bubble(
                 if (group != null && place?.first == true) SenderLine(group, m, nameColor, onMember)
                 StickerMessage(engine, sticker, onOpenPack = { onOpenPack(sticker) }, onMenu = onMenu)
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (pinned) PinMark()
                     Text(timeOf(m.hlcMs), style = MaterialTheme.typography.labelSmall, color = t.text2)
                     if (m.outgoing) { Spacer(Modifier.width(4.dp)); StatusTick(m) }
                 }
@@ -565,7 +548,14 @@ private fun Bubble(
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall,
                         color = t.text2,
-                        modifier = Modifier.padding(bottom = 4.dp),
+                        modifier = Modifier.padding(bottom = 4.dp).heightIn(min = 24.dp)
+                            .combinedClickable(
+                                onClickLabel = "Go to this message",
+                                role = Role.Button,
+                                onLongClickLabel = "Message options",
+                                onLongClick = onMenu,
+                            ) { onQuote(reply.id) }
+                            .wrapContentHeight(Alignment.CenterVertically),
                     )
                 }
                 val f = m.file
@@ -596,6 +586,7 @@ private fun Bubble(
                     )
                 }
                 Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                    if (pinned) PinMark()
                     if (m.edited && !m.deleted) Text("edited · ", style = MaterialTheme.typography.labelSmall, color = t.text2)
                     Text(timeOf(m.hlcMs), style = MaterialTheme.typography.labelSmall, color = t.text2)
                     if (m.outgoing && !m.deleted) {
@@ -716,24 +707,6 @@ internal fun directNote(m: MessageView): String? {
         !m.outgoing && !f.available -> "This file comes straight from their device. A large file can take a while and may stop if either internet is slow or unstable. It carries on by itself while you're both online."
         else -> null
     }
-}
-
-/** Reads a picked file and sends it, a part at a time. */
-private suspend fun sendUri(engine: Engine, context: android.content.Context, rootHex: String, uri: Uri) {
-    withContext(Dispatchers.IO) { sendUriStreamed(engine, context, rootHex, uri) }
-}
-
-/** Opens a received file in another app, through a short-lived copy only that app may read. */
-private suspend fun shareFile(engine: Engine, context: android.content.Context, m: MessageView) {
-    val f = m.file ?: return
-    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-    dir.listFiles()?.forEach { it.delete() }
-    val safe = f.fileName.replace(Regex("[/\\\\:]"), "_").ifBlank { "file" }
-    val out = File(dir, safe)
-    withContext(Dispatchers.IO) { out.outputStream().use { engine.messenger.saveFileStream(m.id, StreamSink(it)) } }
-    val uri = FileProvider.getUriForFile(context, context.packageName + ".files", out)
-    val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, f.mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(view, f.fileName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 @Composable
