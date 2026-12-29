@@ -90,6 +90,7 @@ fun ChatsScreen(
     onBackup: () -> Unit,
     onDrop: () -> Unit,
     onNearby: () -> Unit,
+    onDevices: (remove: String?) -> Unit,
 ) {
     val tick = changes(engine)
     val list by load(tick) { chatList(engine) }
@@ -147,17 +148,21 @@ fun ChatsScreen(
             }
             val (contacts, groups) = list?.getOrNull() ?: return@Column
             val visible = contacts.filter { it.state != "blocked" }
-            if (visible.isEmpty()) {
-                Centered {
-                    Text("No contacts yet.", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Tap Add contact to share your link or QR code, or to chat with Jassica, the test contact.",
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                }
-                return@Column
-            }
             LazyColumn(Modifier.fillMaxSize()) {
+                // Always there and never empty, so that a question that comes is seen at the top and
+                // moves nothing for someone who has scrolled down.
+                item(key = "devices") {
+                    Column(Modifier.fillMaxWidth().heightIn(min = 1.dp)) { DeviceCards(engine, onDevices) }
+                }
+                if (visible.isEmpty()) item(key = "empty") {
+                    Centered {
+                        Text("No contacts yet.", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Tap Add contact to share your link or QR code, or to chat with Jassica, the test contact.",
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                }
                 items(visible, key = { it.rootHex }) { c ->
                     ChatRow(engine, c, groups[c.rootHex]) { onOpen(c.rootHex, null) }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

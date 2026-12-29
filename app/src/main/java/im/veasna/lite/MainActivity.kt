@@ -217,6 +217,7 @@ private fun Nav(engine: Engine, open: Boolean, pending: androidx.compose.runtime
                 onBackup = { nav.navigate("backup") },
                 onDrop = { nav.navigate("drop") },
                 onNearby = { nav.navigate("nearby") },
+                onDevices = { remove -> nav.navigate("devices" + if (remove == null) "" else "?remove=$remove") },
             )
         }
         composable("drop") { QuickDropScreen(engine, onBack = { nav.popBackStack() }) }
@@ -293,7 +294,12 @@ private fun Nav(engine: Engine, open: Boolean, pending: androidx.compose.runtime
             val list = w?.getOrNull()
             if (list != null) BackupScreen(engine, list, onBack = { nav.popBackStack() }) { nav.popBackStack() }
         }
-        composable("devices") { DevicesScreen(engine, onBack = { nav.popBackStack() }) }
+        composable(
+            "devices?remove={remove}",
+            arguments = listOf(androidx.navigation.navArgument("remove") { type = androidx.navigation.NavType.StringType; nullable = true; defaultValue = null }),
+        ) { e ->
+            DevicesScreen(engine, e.arguments?.getString("remove"), onBack = { nav.popBackStack() })
+        }
         composable("blocked") { BlockedScreen(engine, onBack = { nav.popBackStack() }) }
         composable("network") { NetworkScreen(engine, onBack = { nav.popBackStack() }) }
         composable("share") { ShareScreen(engine, nav) }

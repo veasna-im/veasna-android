@@ -12,11 +12,14 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 - **Pinned messages.** Pin a message from its menu, and it stands above the chat, one tap away. Your pins are on all your devices, also the ones made in the desktop app. Nobody else sees them.
 - **Formatted text in messages.** Bold, italic, strike, spoilers and code now look like they do in the desktop app, and links can be tapped. Headings and lists are new: start a line with `# `, `## ` or `### ` for a heading, with `- ` or `* ` for a bullet, or with a number like `1. `. Two spaces before a list line move it in. What you send and copy stays exactly what you typed.
 - **Hidden text.** A spoiler stays covered until you tap it, and a second tap covers it again. TalkBack says that text is hidden and doesn't read it out before you show it.
+- **Older group messages on a new device.** A device you link gets your groups with their older messages by itself. For one set up from your 24 words, Veasna Lite asks once on a device you already use: *Yes, give them*, *Not now* or *This isn't mine*. You can also do it later under *Devices*, which now shows which devices get them. Contacts, 1:1 chats and new group messages come to such a device without the question. Both devices need this version.
+- **Look through your devices.** If your account is already on several devices, the app shows them once after this update, so you can see whether you know them all.
 
 ### Improved
 
 - **Read when you've seen it.** A chat counts as read when its newest message is on your screen, not while you're looking at older ones.
 - **A file that couldn't be sent takes no space.** What the app had already prepared of it is removed.
+- **Read once is enough.** When you have read a group to its end on another device, its notification goes away here too.
 - **Tidier chat list and quotes.** They show the words of a message without its marks, and *Hidden text* instead of a spoiler.
 - **A new card for links.** The page's picture runs over the whole width, and a tap anywhere on the page opens it. The site's name and ✕ are below. Nothing is loaded before you tap *Show preview*, as before.
 - **Captions show.** The text sent with a single photo or file is now shown under it.

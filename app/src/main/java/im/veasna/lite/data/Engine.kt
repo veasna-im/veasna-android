@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Build
+import androidx.core.content.edit
 import im.veasna.core.AppStatus
 import im.veasna.core.Listener
 import im.veasna.core.Messenger
@@ -56,6 +57,20 @@ class Engine(private val context: Context) {
     /** Text typed in a chat but not sent, by chat. */
     val drafts = Drafts(scope, { messenger.draft(it) }, { chat, text -> messenger.setDraft(chat, text) })
 
+    /** Own devices that wait for older group messages (PROTOCOL §7.2.3). */
+    val groupsQuestion = GroupsQuestion(object : OwnDevices {
+        private val prefs = context.getSharedPreferences("devices", Context.MODE_PRIVATE)
+
+        override suspend fun all() = messenger.ownDevices()
+        override suspend fun waiting() = messenger.devicesWaitingForGroups()
+        override suspend fun groupsWait() = messenger.groupsWait()
+        override suspend fun approve(ids: List<String>) = messenger.approveDevicesForGroups(ids)
+        override suspend fun notNow(ids: List<String>) = messenger.devicesNotNow(ids)
+        override var checked: Boolean
+            get() = prefs.getBoolean("checked", false)
+            set(value) = prefs.edit { putBoolean("checked", value) }
+    })
+
     /** The app is on screen. */
     @Volatile var foreground = false
 
@@ -75,6 +90,7 @@ class Engine(private val context: Context) {
                 onDrop(event)
                 _events.tryEmit(event)
                 if (event.kind == "removed") onRemoved()
+                if (event.kind in GroupsQuestion.KINDS) launch { runCatching { groupsQuestion.changed() } }
                 Notifier.onEvent(context, this@Engine, event)
             }
         })
@@ -110,6 +126,7 @@ class Engine(private val context: Context) {
     /** Opens the account with the key kept on this phone, if there is one. */
     suspend fun openIfPossible(): AppStatus {
         val s = refreshStatus()
+        if (!s.account) groupsQuestion.noAccount()
         if (s.account && !s.open) {
             val key = DbKey.load(context)
             if (key != null) {
@@ -124,7 +141,12 @@ class Engine(private val context: Context) {
                 }
             }
         }
-        return refreshStatus().also { if (it.open) updateLeaseRank() }
+        return refreshStatus().also {
+            if (it.open) {
+                updateLeaseRank()
+                launch { runCatching { groupsQuestion.start() } }
+            }
+        }
     }
 
     /**

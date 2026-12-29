@@ -2,6 +2,7 @@ package im.veasna.lite.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,11 +23,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +37,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import im.veasna.core.DeviceView
 import im.veasna.core.LinkAsk
 import im.veasna.lite.data.Engine
@@ -41,7 +45,7 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
-private fun nameOf(d: DeviceView): String = d.name.ifBlank {
+internal fun nameOf(d: DeviceView): String = d.name.ifBlank {
     when (d.kind) {
         "android" -> "Android phone or tablet"
         "ios" -> "iPhone or iPad"
@@ -50,20 +54,25 @@ private fun nameOf(d: DeviceView): String = d.name.ifBlank {
     }
 }
 
+internal fun dayOf(ms: Long): String = DateFormat.getDateInstance().format(Date(ms))
+
 /** What tells one device from another: when it joined and when it was last heard from. */
 private fun about(d: DeviceView): String {
-    val joined = "Joined ${DateFormat.getDateInstance().format(Date(d.sinceMs))}"
+    val joined = "Joined ${dayOf(d.sinceMs)}"
     if (d.thisDevice) return joined
     if (d.lastSeenMs <= 0) return "$joined, not heard from yet"
     return "$joined, last heard from ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(d.lastSeenMs))}"
 }
 
-/** This account's devices, and linking a new one by its code (PROTOCOL §8). */
+/**
+ * This account's devices, and linking a new one by its code (PROTOCOL §8). [remove]: ask right away
+ * whether to remove this one.
+ */
 @Composable
-fun DevicesScreen(engine: Engine, onBack: () -> Unit) {
+fun DevicesScreen(engine: Engine, remove: String?, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var again by remember { mutableIntStateOf(0) }
-    val tick = changes(engine) { it.kind == "devices" }
+    val tick = changes(engine) { it.kind == "devices" || it.kind.startsWith("groups_") }
     val devices by load(tick, again) { engine.messenger.ownDevices() }
     var mode by remember { mutableStateOf("list") }
     var code by remember { mutableStateOf("") }
@@ -72,6 +81,26 @@ fun DevicesScreen(engine: Engine, onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<DeviceView?>(null) }
+    val news by engine.groupsQuestion.news.collectAsStateWithLifecycle()
+    var opened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(devices) {
+        val list = devices?.getOrNull()
+        if (opened || list == null) return@LaunchedEffect
+        opened = true
+        removing = list.find { !it.thisDevice && it.id == remove }
+    }
+    fun giveGroups(d: DeviceView) {
+        done = null
+        busy = true
+        scope.launch {
+            attempt({ error = it }) {
+                engine.groupsQuestion.approve(listOf(d.id))
+                done = "${nameOf(d)} will get your older group messages once both devices are online."
+                again++
+            }
+            busy = false
+        }
+    }
     fun join(text: String) {
         busy = true
         scope.launch { attempt({ error = it }) { ask = engine.messenger.linkJoin(text) }; busy = false }
@@ -128,10 +157,35 @@ fun DevicesScreen(engine: Engine, onBack: () -> Unit) {
                     }
                     else -> {
                         done?.let { Text(it, color = LocalTokens.current.ok, style = MaterialTheme.typography.bodyLarge) }
+                        if (devices?.getOrNull().orEmpty().any { !it.thisDevice }) {
+                            Text(
+                                "If you don't know a device here, press Remove. It says what to do before anything is removed.",
+                                color = LocalTokens.current.text2,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
                         devices?.getOrNull().orEmpty().forEach { d ->
                             ListItem(
                                 headlineContent = { Text(if (d.thisDevice) "This phone" else nameOf(d)) },
-                                supportingContent = { Text(about(d)) },
+                                supportingContent = {
+                                    Column {
+                                        Text(about(d))
+                                        when {
+                                            d.thisDevice -> if (news.groupsWait) Text(GROUPS_WAIT)
+                                            d.groups -> Text("Gets older group messages from here")
+                                            else -> {
+                                                Text("Doesn't get older group messages from here yet")
+                                                TextButton(
+                                                    onClick = { giveGroups(d) },
+                                                    enabled = !busy,
+                                                    contentPadding = PaddingValues(vertical = 8.dp),
+                                                    modifier = Modifier.heightIn(min = 48.dp)
+                                                        .semantics { contentDescription = "Give older group messages to ${nameOf(d)}" },
+                                                ) { Text("Give older group messages") }
+                                            }
+                                        }
+                                    }
+                                },
                                 trailingContent = if (d.thisDevice) null else ({
                                     TextButton(
                                         onClick = { done = null; removing = d },
@@ -162,7 +216,7 @@ fun DevicesScreen(engine: Engine, onBack: () -> Unit) {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("$name. ${about(d)}.")
                     Text("Your contacts, groups and other devices stop writing to it, and Veasna Lite closes on it when it is next online. Messages already on it stay there.")
-                    Text("If someone may have used it unlocked, removing isn't enough: they could add it again. Then make a new account and tell your contacts.")
+                    Text("If you don't know this device, or someone may have used it unlocked, removing isn't enough: they could add one again. Then make a new account and tell your contacts.")
                 }
             },
             confirmButton = {
@@ -213,7 +267,7 @@ fun RemovedScreen(engine: Engine) {
             confirmButton = {
                 TextButton(onClick = {
                     asking = false
-                    scope.launch { attempt({ error = it }) { engine.messenger.eraseRemovedAccount(); engine.drafts.forget(); engine.refreshStatus() } }
+                    scope.launch { attempt({ error = it }) { engine.messenger.eraseRemovedAccount(); engine.drafts.forget(); engine.groupsQuestion.forget(); engine.refreshStatus() } }
                 }) { Text("Erase", color = LocalTokens.current.danger) }
             },
             dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
