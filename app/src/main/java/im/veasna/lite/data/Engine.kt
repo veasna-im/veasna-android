@@ -53,6 +53,12 @@ class Engine(private val context: Context) {
     /** The chat on screen, so its messages don't also make a notification. */
     @Volatile var openChat: String? = null
 
+    /**
+     * Text typed in a chat but not sent, by chat. Only in memory: it isn't written to the phone
+     * unencrypted and doesn't go to the account's other devices.
+     */
+    val drafts = ConcurrentHashMap<String, String>()
+
     /** The app is on screen. */
     @Volatile var foreground = false
 

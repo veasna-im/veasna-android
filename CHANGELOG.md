@@ -4,6 +4,12 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 
 ## Unreleased
 
+### Improved
+
+- **Captions show.** The text sent with a single photo or file is now shown under it.
+- **What you type stays.** Text you haven't sent is still there when you come back to a chat. It stays on this device and is gone when the app closes.
+- **No more jumping while you read.** A new message no longer pulls you away from older ones. The chat still follows new messages when you're at the end, and shows what you send.
+
 ## 0.0.42 — 2026-12-29
 
 **Security update: please install it on all your devices.** This version has security fixes. We'll publish the details once the update is available for every app.

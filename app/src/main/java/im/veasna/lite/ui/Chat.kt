@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,6 +75,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
@@ -82,6 +85,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
@@ -124,7 +128,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     val groupLoad by load(tick) { engine.messenger.groups().firstOrNull { it.uidHex == rootHex } }
     val group = groupLoad?.getOrNull()
     val messages by load(tick) { engine.messenger.messages(rootHex, 500u) }
-    var text by remember { mutableStateOf("") }
+    var text by remember(rootHex) { mutableStateOf(engine.drafts[rootHex].orEmpty()) }
     var replyTo by remember { mutableStateOf<MessageView?>(null) }
     var editing by remember { mutableStateOf<MessageView?>(null) }
     var menu by remember { mutableStateOf<MessageView?>(null) }
@@ -141,6 +145,17 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
         if (Stickers.singleEmoji(text) == st.emoji) text = ""
         scope.launch { attempt({ error = it }) { engine.messenger.sendSticker(rootHex, st, reply?.id); again++ } }
     }
+    // Keep what is typed for when this chat opens again. While editing, the box holds an old message.
+    LaunchedEffect(rootHex, text, editing) {
+        if (editing != null) return@LaunchedEffect
+        if (text.isBlank()) {
+            engine.drafts.remove(rootHex)
+        } else {
+            engine.drafts[rootHex] = text
+        }
+    }
+    // Leaves editing, back to what was typed before it.
+    val stopEditing = { if (editing != null) { editing = null; text = engine.drafts[rootHex].orEmpty() } }
     val listState = rememberLazyListState()
     val c = contact?.getOrNull() ?: group?.asChat()
     val list = messages?.getOrNull().orEmpty()
@@ -160,9 +175,26 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
         onDispose { if (engine.openChat == rootHex) engine.openChat = null }
     }
     // Read while on screen: the contact sees ✓✓ (PROTOCOL §4.5).
+    // An album shows once, at its first item (PROTOCOL §5.2).
+    val shown = list.filter { it.albumId == 0L || it.albumId == it.id }
+    var newest by remember(rootHex) { mutableStateOf<Long?>(null) }
     LaunchedEffect(list.size, list.lastOrNull()?.id) {
-        if (list.isNotEmpty()) listState.scrollToItem(list.size - 1)
+        val last = shown.lastOrNull()
+        if (last != null) {
+            if (goToNewest(newest, last.id, last.outgoing)) listState.toEnd(shown.size)
+            newest = last.id
+        }
         if (engine.foreground && c?.state == "approved") runCatching { engine.messenger.markRead(rootHex) }
+    }
+    // At the end it stays there: for new messages, rows that get their real height late, the keyboard.
+    val near = with(LocalDensity.current) { 40.dp.roundToPx() }
+    LaunchedEffect(listState, rootHex, near) {
+        val end = StayAtEnd(near)
+        snapshotFlow { Triple(listState.layoutInfo, listState.isScrollInProgress, listState.lastScrolledBackward) }
+            .collect { (info, scrolling, up) ->
+                val below = below(info) ?: return@collect
+                if (end.moved(below, scrolling, up)) listState.toEnd(info.totalItemsCount)
+            }
     }
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -228,8 +260,6 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
         Column(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).imePadding()) {
             if (c?.state == "requested_in") RequestCard(engine, c) {}
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
-                // An album shows once, at its first item (PROTOCOL §5.2).
-                val shown = list.filter { it.albumId == 0L || it.albumId == it.id }
                 itemsIndexed(shown, key = { _, it -> it.id }) { i, m ->
                     val album = if (m.albumId == 0L) emptyList() else list.filter { it.albumId == m.albumId }
                     // Groups: the name on the first message of one person's run, their picture beside the last.
@@ -273,7 +303,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f),
                         )
-                        IconButton(onClick = { if (editing != null) text = ""; editing = null; replyTo = null }) {
+                        IconButton(onClick = { stopEditing(); replyTo = null }) {
                             Icon(Icons.Filled.Close, contentDescription = if (editing != null) "Stop editing" else "Don't reply")
                         }
                     }
@@ -323,11 +353,17 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
                             val body = text
                             val edit = editing
                             val reply = replyTo
-                            text = ""
-                            editing = null
+                            if (edit != null) stopEditing() else text = ""
                             replyTo = null
                             scope.launch {
-                                attempt({ error = it; if (it != null) text = body }) {
+                                attempt({
+                                    error = it
+                                    if (it != null) {
+                                        // Back in the box, with anything typed since after it.
+                                        if (edit != null) editing = edit
+                                        text = if (edit != null || text.isBlank()) body else body + "\n" + text
+                                    }
+                                }) {
                                     if (edit != null) {
                                         engine.messenger.editText(rootHex, edit.envId, body)
                                         again++
@@ -365,8 +401,8 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
             }
             val clipboard = LocalClipboardManager.current
             if (!m.deleted) {
-                SheetItem(Icons.AutoMirrored.Filled.Reply, "Reply") { menu = null; replyTo = m; editing = null }
-                if (m.file == null) SheetItem(Icons.Filled.ContentCopy, "Copy text") { menu = null; clipboard.setText(AnnotatedString(m.text)) }
+                SheetItem(Icons.AutoMirrored.Filled.Reply, "Reply") { menu = null; stopEditing(); replyTo = m }
+                if (m.text.isNotBlank()) SheetItem(Icons.Filled.ContentCopy, "Copy text") { menu = null; clipboard.setText(AnnotatedString(m.text)) }
                 SheetItem(Icons.Filled.Shortcut, "Forward") { menu = null; forwarding = m }
                 val f = m.file
                 if (f != null && f.available) {
@@ -400,6 +436,41 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     }
     forwarding?.let { f -> ForwardDialog(engine, f, rootHex) { forwarding = null; error = it } }
 }
+
+/** Whether the chat goes to its newest message from anywhere: when it opens, and for one you sent. */
+internal fun goToNewest(before: Long?, last: Long, outgoing: Boolean): Boolean =
+    before == null || (last != before && outgoing)
+
+/**
+ * Whether the chat is at its end, and so stays there. Only the person's own scrolling to older
+ * messages leaves it. [near]: this close still counts as the end, in pixels.
+ */
+internal class StayAtEnd(private val near: Int) {
+    private var here = true
+    private var was = 0
+
+    /**
+     * The list moved or something changed size. [below]: what is under the visible part, in pixels.
+     * [up]: the last scrolling went to older messages. Gives whether to go back to the end.
+     */
+    fun moved(below: Int, scrolling: Boolean, up: Boolean): Boolean {
+        here = below <= near || (here && !(scrolling && up))
+        // A small move by hand isn't pulled back; what grows after it is.
+        val back = here && !scrolling && below > 0 && (below > near || below > was)
+        was = below
+        return back
+    }
+}
+
+/** What is under the visible part of the list, in pixels; null when no row is drawn. */
+private fun below(info: LazyListLayoutInfo): Int? {
+    val last = info.visibleItemsInfo.lastOrNull() ?: return null
+    if (last.index < info.totalItemsCount - 1) return Int.MAX_VALUE
+    return last.offset + last.size - (info.viewportEndOffset - info.afterContentPadding)
+}
+
+/** To the lower end of the last of [rows], however tall it is: the list stops at its end by itself. */
+private fun LazyListState.toEnd(rows: Int) = requestScrollToItem(rows - 1, 1_000_000)
 
 @Composable
 private fun SheetItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
@@ -506,7 +577,11 @@ private fun Bubble(
                         if (m.text.isNotBlank()) Text(m.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp))
                     }
                     m.voice != null -> VoiceBody(engine, rootHex, m, onPlayed = onChanged)
-                    f != null -> FileBody(engine, m)
+                    f != null -> {
+                        FileBody(engine, m)
+                        // The caption (PROTOCOL §5.2).
+                        if (m.text.isNotBlank()) Text(m.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp))
+                    }
                     else -> {
                         Text(m.text, style = MaterialTheme.typography.bodyLarge)
                         val link = remember(m.text) { engine.messenger.firstWebLink(m.text) }
