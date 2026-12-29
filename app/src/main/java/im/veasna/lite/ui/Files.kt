@@ -24,6 +24,9 @@ class StreamSource(private val input: InputStream) : ByteSource {
     } catch (e: Exception) {
         ByteArray(0)
     }
+
+    // There is no way to stop a send here. The engine doesn't send a file that ends early.
+    override fun stopped() = false
 }
 
 /** Takes a file from the engine a piece at a time, straight into a document or a cache file. */

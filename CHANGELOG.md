@@ -16,6 +16,7 @@ Plain-language notes for people who use or build Veasna Lite for Android. Newest
 ### Improved
 
 - **Read when you've seen it.** A chat counts as read when its newest message is on your screen, not while you're looking at older ones.
+- **A file that couldn't be sent takes no space.** What the app had already prepared of it is removed.
 - **Tidier chat list and quotes.** They show the words of a message without its marks, and *Hidden text* instead of a spoiler.
 - **A new card for links.** The page's picture runs over the whole width, and a tap anywhere on the page opens it. The site's name and ✕ are below. Nothing is loaded before you tap *Show preview*, as before.
 - **Captions show.** The text sent with a single photo or file is now shown under it.
