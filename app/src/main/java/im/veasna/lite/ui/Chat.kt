@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -30,6 +31,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -96,6 +99,7 @@ import im.veasna.core.StatusView
 import im.veasna.lite.Notifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import im.veasna.lite.data.Engine
 import im.veasna.lite.data.answered
@@ -113,7 +117,7 @@ private val QUICK = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (group: Boolean) -> Unit, onMember: (rootHex: String) -> Unit = {}, at: Long? = null) {
+fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (group: Boolean) -> Unit, onMember: (rootHex: String) -> Unit = {}, at: Long? = null, onDevices: (remove: String?) -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val events = changes(engine) { it.contactHex == rootHex || it.kind == "refresh" }
@@ -137,6 +141,19 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     var stickers by remember { mutableStateOf(false) }
     var packSheet by remember { mutableStateOf<Triple<String, String, List<String>>?>(null) }
     val place = rememberChatPlace(engine, rootHex, tick, at) { error = it }
+    // Everything that sends goes through here: in some groups the app asks about a device first.
+    var waitsFor by remember { mutableStateOf("") }
+    val first = rememberFirstWriting(engine) { names ->
+        Toast.makeText(context.applicationContext, FirstWritingWords.lost(waitsFor, names), Toast.LENGTH_LONG).show()
+    }
+    val asked by first.state.collectAsStateWithLifecycle()
+    // In the screen's scope: what was held goes out there, also when the next change comes meanwhile.
+    LaunchedEffect(rootHex, tick) { scope.launch { runCatching { first.look(rootHex) } } }
+    // [name]: what it is called, when it can't be seen in the chat while it waits.
+    fun sends(key: String, name: String? = null, act: suspend () -> Unit) {
+        if (name != null) waitsFor = group?.title?.ifBlank { null } ?: "a group"
+        scope.launch { attempt({ error = it }) { first.before(rootHex, key, name) { attempt({ error = it }) { act() } } } }
+    }
     // Your own pins (PROTOCOL §7.4).
     val pinsLoad by load(tick) { engine.messenger.pinnedMessages(rootHex) }
     val pins = pinsLoad?.getOrNull().orEmpty()
@@ -149,10 +166,14 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
         }
     }
     val sendSticker: (StickerView) -> Unit = { st ->
-        val reply = replyTo
-        replyTo = null
-        if (Stickers.singleEmoji(text) == st.emoji) text = ""
-        scope.launch { attempt({ error = it }) { engine.messenger.sendSticker(rootHex, st, reply?.id); error = place.toNewest(); again++ } }
+        sends("sticker ${st.src} ${st.pack} ${st.id}", "a sticker") {
+            val reply = replyTo
+            replyTo = null
+            if (Stickers.singleEmoji(text) == st.emoji) text = ""
+            engine.messenger.sendSticker(rootHex, st, reply?.id)
+            error = place.toNewest()
+            again++
+        }
     }
     // Keep what is typed for when this chat opens again. While editing, the box holds an old message.
     LaunchedEffect(rootHex, text, editing) {
@@ -164,6 +185,31 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     }
     // Leaves editing, back to what was typed before it.
     val stopEditing = { if (editing != null) { editing = null; text = engine.drafts.now(rootHex) } }
+    // The box as it is when it goes out: also what was changed in it while the question was open.
+    val sendBox: suspend () -> Unit = {
+        val body = text
+        val edit = editing
+        val reply = replyTo
+        if (edit != null) stopEditing() else text = ""
+        replyTo = null
+        attempt({
+            error = it
+            if (it != null) {
+                // Back in the box, with anything typed since after it.
+                if (edit != null) editing = edit
+                text = if (edit != null || text.isBlank()) body else body + "\n" + text
+            }
+        }) {
+            if (body.isBlank()) return@attempt
+            if (edit != null) {
+                engine.messenger.editText(rootHex, edit.envId, body)
+            } else {
+                engine.messenger.sendText(rootHex, body, reply?.id)
+                error = place.toNewest()
+            }
+            again++
+        }
+    }
     val c = contact?.getOrNull() ?: group?.asChat()
     val page = place.pages.page
     val list = page?.messages.orEmpty()
@@ -195,7 +241,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     }
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) scope.launch { attempt({ error = it }) { sendUri(engine, context, rootHex, uri); error = place.toNewest(); again++ } }
+        if (uri != null) sends("file $uri", "a file") { sendUri(engine, context, rootHex, uri); error = place.toNewest(); again++ }
     }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) recording = true
@@ -292,6 +338,12 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
                 )
             }
             ErrorText(error?.let { it })
+            // It takes at most half of the room, and scrolls: the messages and the box stay in reach.
+            if (group?.left != true && (asked.device != null || asked.closed || asked.left.isNotEmpty())) {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    FirstWritingCard(first, scope, onDevices = onDevices)
+                }
+            }
             if (group?.left == true) {
                 Text(
                     "You left this group, so you can't write here.",
@@ -299,7 +351,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
                     color = LocalTokens.current.text2,
                     modifier = Modifier.padding(16.dp),
                 )
-            } else if (c?.state == "approved" || c?.state == "requested_out") {
+            } else if (!asked.closed && (c?.state == "approved" || c?.state == "requested_out")) {
                 val above = editing ?: replyTo
                 if (above != null) {
                     Row(
@@ -322,12 +374,10 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
                     RecordBar(
                         onSend = { bytes, ms, levels ->
                             recording = false
-                            scope.launch {
-                                attempt({ error = it }) {
-                                    engine.messenger.sendVoice(rootHex, bytes, "audio/mp4", ms.toULong(), levels)
-                                    error = place.toNewest()
-                                    again++
-                                }
+                            sends("voice ${System.nanoTime()}", "a voice message") {
+                                engine.messenger.sendVoice(rootHex, bytes, "audio/mp4", ms.toULong(), levels)
+                                error = place.toNewest()
+                                again++
                             }
                         },
                         onCancel = { recording = false },
@@ -353,38 +403,19 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
                         modifier = Modifier.weight(1f),
                     )
                     if (text.isBlank() && editing == null && c?.state == "approved") IconButton(
+                        // Asked before it starts, not when the recording is done.
                         onClick = {
-                            error = null
-                            replyTo = null
-                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) recording = true
-                            else askMic.launch(Manifest.permission.RECORD_AUDIO)
+                            sends("record") {
+                                replyTo = null
+                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) recording = true
+                                else askMic.launch(Manifest.permission.RECORD_AUDIO)
+                            }
                         },
                     ) { Icon(Icons.Filled.Mic, contentDescription = "Record a voice message") } else IconButton(
                         onClick = {
-                            val body = text
-                            val edit = editing
-                            val reply = replyTo
-                            if (edit != null) stopEditing() else text = ""
-                            replyTo = null
-                            scope.launch {
-                                attempt({
-                                    error = it
-                                    if (it != null) {
-                                        // Back in the box, with anything typed since after it.
-                                        if (edit != null) editing = edit
-                                        text = if (edit != null || text.isBlank()) body else body + "\n" + text
-                                    }
-                                }) {
-                                    if (edit != null) {
-                                        engine.messenger.editText(rootHex, edit.envId, body)
-                                        again++
-                                    } else {
-                                        engine.messenger.sendText(rootHex, body, reply?.id)
-                                        error = place.toNewest()
-                                        again++
-                                    }
-                                }
-                            }
+                            val was = editing?.id
+                            // Not when the box holds something else by the time the question is answered.
+                            sends("box") { if (editing?.id == was) sendBox() }
                         },
                         enabled = text.isNotBlank(),
                     ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = if (editing != null) "Save the change" else "Send") }
@@ -407,7 +438,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
                 QUICK.forEach { e ->
                     TextButton(onClick = {
                         menu = null
-                        scope.launch { attempt({ error = it }) { engine.messenger.react(rootHex, m.envId, e); again++ } }
+                        sends("react ${m.envId}", "the reaction $e") { engine.messenger.react(rootHex, m.envId, e); again++ }
                     }, modifier = Modifier.semantics { contentDescription = "React with $e" }) { Text(e, style = MaterialTheme.typography.headlineSmall) }
                 }
             }
@@ -442,13 +473,13 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
                     confirmDelete = null
                     // An album goes as a whole.
                     val all = if (d.albumId == 0L) listOf(d) else list.filter { it.albumId == d.albumId }
-                    scope.launch { attempt({ error = it }) { all.forEach { engine.messenger.deleteMessage(rootHex, it.envId) }; again++ } }
+                    sends("delete ${d.envId}") { all.forEach { engine.messenger.deleteMessage(rootHex, it.envId) }; again++ }
                 }) { Text("Delete") }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
         )
     }
-    forwarding?.let { f -> ForwardDialog(engine, f, rootHex) { forwarding = null; error = it } }
+    forwarding?.let { f -> ForwardDialog(engine, f, onDevices = { forwarding = null; onDevices(it) }) { forwarding = null; error = it } }
 }
 
 @Composable
@@ -710,8 +741,13 @@ internal fun directNote(m: MessageView): String? {
 }
 
 @Composable
-private fun ForwardDialog(engine: Engine, m: MessageView, from: String, onDone: (String?) -> Unit) {
+private fun ForwardDialog(engine: Engine, m: MessageView, onDevices: (remove: String?) -> Unit, onDone: (String?) -> Unit) {
     val scope = rememberCoroutineScope()
+    // First every group that has a question about a device, so that it goes to all or to none.
+    val first = rememberFirstWriting(engine)
+    val asked by first.state.collectAsStateWithLifecycle()
+    var about by remember { mutableStateOf("") }
+    var trouble by remember { mutableStateOf<String?>(null) }
     val contacts by load(Unit) {
         val (all, groups) = chatList(engine)
         all.filter { it.state == "approved" && groups[it.rootHex]?.left != true }
@@ -721,7 +757,13 @@ private fun ForwardDialog(engine: Engine, m: MessageView, from: String, onDone: 
         onDismissRequest = { onDone(null) },
         title = { Text("Forward to") },
         text = {
-            LazyColumn(Modifier.heightIn(max = 360.dp)) {
+            if (asked.device != null || asked.closed) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    FirstWritingCard(first, scope, group = about, onDevices = onDevices)
+                    TextButton(onClick = { scope.launch { first.look(null) } }) { Text("Choose others") }
+                }
+            } else LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                item(key = "trouble") { ErrorText(trouble) }
                 items(contacts?.getOrNull().orEmpty(), key = { it.rootHex }) { c ->
                     Row(
                         Modifier.fillMaxWidth().clickable { if (c.rootHex in picked) picked.remove(c.rootHex) else picked.add(c.rootHex) },
@@ -736,11 +778,17 @@ private fun ForwardDialog(engine: Engine, m: MessageView, from: String, onDone: 
             }
         },
         confirmButton = {
-            TextButton(enabled = picked.isNotEmpty(), onClick = {
+            TextButton(enabled = picked.isNotEmpty() && asked.device == null && !asked.closed, onClick = {
+                val to = picked.toList()
                 scope.launch {
-                    var err: String? = null
-                    attempt({ err = it }) { engine.messenger.forward(m.id, picked.toList()) }
-                    onDone(err)
+                    attempt({ trouble = it }) {
+                        val groups = engine.messenger.groups().filter { it.uidHex in to }.associate { it.uidHex to it.title }
+                        first.beforeAll(groups.keys.toList(), "forward", at = { about = groups[it].orEmpty() }) {
+                            var err: String? = null
+                            attempt({ err = it }) { engine.messenger.forward(m.id, to) }
+                            onDone(err)
+                        }
+                    }
                 }
             }) { Text("Send") }
         },

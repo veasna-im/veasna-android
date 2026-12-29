@@ -24,7 +24,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,6 +36,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import im.veasna.core.ContactView
 import im.veasna.core.GroupMemberView
 import im.veasna.core.GroupView
@@ -61,6 +61,9 @@ fun GroupView.asChat(): ContactView = ContactView(
     last = last,
     mutedUntilMs = mutedUntilMs,
 )
+
+/** Everyone in the group but you. */
+private fun GroupView.others(): List<String> = members.filter { !it.me }.map { it.rootHex }
 
 /** Contacts and groups together, newest chat first; requests stay on top. */
 suspend fun chatList(engine: Engine): Pair<List<ContactView>, Map<String, GroupView>> {
@@ -108,33 +111,43 @@ fun senderName(g: GroupView, m: MessageView): String {
 
 /** A new group (`uidHex` null), or a group's name and people, and leaving it. */
 @Composable
-fun GroupScreen(engine: Engine, uidHex: String?, onBack: () -> Unit, onDone: (String) -> Unit) {
+fun GroupScreen(engine: Engine, uidHex: String?, onBack: () -> Unit, onDevices: (remove: String?) -> Unit = {}, onGone: () -> Unit = {}, onDone: (String) -> Unit) {
     val scope = rememberCoroutineScope()
+    // Every change sends something: first the question about the device the group came from, if any.
+    val first = rememberFirstWriting(engine)
+    val asked by first.state.collectAsStateWithLifecycle()
+    val events = changes(engine) { it.contactHex == uidHex || it.kind == "refresh" || it.kind.startsWith("groups_") }
     var bump by remember { mutableStateOf(0) }
-    val group by load(uidHex to bump) { uidHex?.let { engine.messenger.group(it) } }
+    val group by load(uidHex, bump, events) { uidHex?.let { engine.messenger.group(it) } }
     val contacts by load(Unit) { engine.messenger.contacts().filter { it.state == "approved" } }
     val g = group?.getOrNull()
-    var title by remember { mutableStateOf("") }
-    val picked = remember { mutableStateListOf<String>() }
+    // Only what the person changed here is kept, so that what others change meanwhile stays.
+    var typed by remember { mutableStateOf<String?>(null) }
+    var people by remember { mutableStateOf(PeopleChanges()) }
+    val title = typed ?: g?.title.orEmpty()
     var error by remember { mutableStateOf<String?>(null) }
     var saved by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
+    // In the screen's scope: what was held goes out there, also when the next change comes meanwhile.
+    LaunchedEffect(uidHex, events) { if (uidHex != null) scope.launch { runCatching { first.look(uidHex) } } }
+    /** Does something that sends in this group; [act] handles its own errors. */
+    fun change(key: String, act: suspend () -> Unit) {
+        scope.launch { attempt({ error = it }) { if (uidHex == null) act() else first.before(uidHex, key, act = act) } }
+    }
     // A Make admin, Remove admin, Step down, Make owner or Claim back waiting for "Yes" (§4.8.7).
     var ask by remember { mutableStateOf<GroupAsk?>(null) }
-    LaunchedEffect(g?.uidHex, g?.updatedMs) {
-        if (g != null) {
-            title = g.title
-            picked.clear()
-            picked.addAll(g.members.filter { !it.me }.map { it.rootHex })
-        }
-    }
     val friends = contacts?.getOrNull().orEmpty()
     // Members who aren't your contacts stay listed, so they can be taken out.
     val strangers = g?.members.orEmpty().filter { m -> !m.me && friends.none { it.rootHex == m.rootHex } }
+    val before = g?.others().orEmpty()
+    val picked = people.applied(before)
+    fun toggle(root: String) {
+        saved = ""
+        people = people.toggled(root, before)
+    }
     val full = picked.size + 1 >= MAX_GROUP
-    val before = g?.members.orEmpty().filter { !it.me }.map { it.rootHex }.sorted()
-    val changed = g == null || title.trim() != g.title || picked.sorted() != before
+    val changed = g == null || title.trim() != g.title || picked.toSet() != before.toSet()
     val tools = g?.let {
         AdminTools(
             !it.left, it.iAdmin, it.iOwner, it.allSupportAdmin, it.allSupportAdminV2, it.admins.size,
@@ -162,7 +175,7 @@ fun GroupScreen(engine: Engine, uidHex: String?, onBack: () -> Unit, onDone: (St
             item {
                 OutlinedTextField(
                     value = title,
-                    onValueChange = { title = it.take(128); saved = "" },
+                    onValueChange = { v -> typed = v.take(128).takeIf { it != g?.title }; saved = "" },
                     label = { Text("Group name") },
                     placeholder = { Text("For example: Family") },
                     singleLine = true,
@@ -181,19 +194,18 @@ fun GroupScreen(engine: Engine, uidHex: String?, onBack: () -> Unit, onDone: (St
             }
             items(friends, key = { it.rootHex }) { c ->
                 PickRow(engine, c.rootHex, c.name, c.avatar, null, c.rootHex in picked, enabled = canEdit && (if (c.rootHex in picked) canUntick(c.rootHex) else !full)) {
-                    saved = ""
-                    if (c.rootHex in picked) picked.remove(c.rootHex) else picked.add(c.rootHex)
+                    toggle(c.rootHex)
                 }
             }
             items(strangers, key = { "s" + it.rootHex }) { m ->
                 PickRow(engine, m.rootHex, m.name.ifBlank { "Someone" }, null, "Not one of your contacts", m.rootHex in picked, enabled = canEdit && (m.rootHex !in picked || canUntick(m.rootHex))) {
-                    saved = ""
-                    if (m.rootHex in picked) picked.remove(m.rootHex) else picked.add(m.rootHex)
+                    toggle(m.rootHex)
                 }
             }
             item {
                 if (full) Text("The group is full.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
                 ErrorText(error)
+                FirstWritingCard(first, scope, onDevices = onDevices)
                 if (saved.isNotEmpty()) Text(saved, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 4.dp))
                 if (canEdit) Button(
                     enabled = !busy && changed,
@@ -203,19 +215,25 @@ fun GroupScreen(engine: Engine, uidHex: String?, onBack: () -> Unit, onDone: (St
                         when {
                             title.isBlank() -> error = "Give the group a name."
                             picked.isEmpty() -> error = "Pick at least one contact."
-                            else -> scope.launch {
+                            else -> change("save") {
                                 busy = true
                                 attempt({ error = it }) {
                                     if (g == null) {
-                                        val made = engine.messenger.createGroup(title.trim(), picked.toList())
+                                        val made = engine.messenger.createGroup(title.trim(), picked)
                                         onDone(made.uidHex)
                                     } else {
-                                        val same = picked.sorted() == before
+                                        // After an answer about a device the group may be another one than this screen still shows.
+                                        val cur = engine.messenger.group(g.uidHex)
+                                        val now = cur.others()
+                                        val wanted = people.applied(now)
                                         engine.messenger.updateGroup(
                                             g.uidHex,
-                                            if (title.trim() != g.title) title.trim() else null,
-                                            if (same) null else picked.toList(),
+                                            typed?.trim()?.takeIf { it != cur.title },
+                                            if (wanted.toSet() == now.toSet()) null else wanted,
                                         )
+                                        typed = null
+                                        people = PeopleChanges()
+                                        bump++
                                         saved = "Saved. Everyone in the group gets the change."
                                     }
                                 }
@@ -237,7 +255,10 @@ fun GroupScreen(engine: Engine, uidHex: String?, onBack: () -> Unit, onDone: (St
                 if (g != null && tools != null) AdminsSection(engine, g, tools) { ask = it }
                 if (g != null) {
                     SectionTitle("Leave")
-                    Text("The others get a new key without you. The messages stay on this phone.", style = MaterialTheme.typography.bodyMedium, color = LocalTokens.current.text2)
+                    Text(
+                        if (asked.closed) "The group goes from this phone only, and nobody is told. It comes back when a member brings it, or when you say yes after all."
+                        else "The others get a new key without you. The messages stay on this phone.",
+                        style = MaterialTheme.typography.bodyMedium, color = LocalTokens.current.text2)
                     OutlinedButton(onClick = { confirmLeave = true }, modifier = Modifier.padding(vertical = 12.dp).heightIn(min = 48.dp)) {
                         Text("Leave group", color = MaterialTheme.colorScheme.error)
                     }
@@ -254,9 +275,7 @@ fun GroupScreen(engine: Engine, uidHex: String?, onBack: () -> Unit, onDone: (St
             confirmButton = {
                 TextButton(onClick = {
                     ask = null
-                    scope.launch {
-                        attempt({ error = it }) { q.run(); saved = q.done; bump++ }
-                    }
+                    change("ask ${q.title}") { attempt({ error = it }) { q.run(); saved = q.done; bump++ } }
                 }) { Text(q.yes) }
             },
             dismissButton = { TextButton(onClick = { ask = null }) { Text("Cancel") } },
@@ -266,11 +285,21 @@ fun GroupScreen(engine: Engine, uidHex: String?, onBack: () -> Unit, onDone: (St
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
             title = { Text("Leave ${g.title}?") },
-            text = { Text("You stop getting its messages. The others can add you again.") },
+            text = {
+                Text(
+                    if (asked.closed) "It goes from this phone only, and nobody is told."
+                    else "You stop getting its messages. The others can add you again.",
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmLeave = false
-                    scope.launch { attempt({ error = it }) { engine.messenger.leaveGroup(g.uidHex); onDone(g.uidHex) } }
+                    if (asked.closed) {
+                        // Nothing is sent, so there is nothing to ask.
+                        scope.launch { attempt({ error = it }) { engine.messenger.leaveGroup(g.uidHex); onGone() } }
+                    } else {
+                        change("leave") { attempt({ error = it }) { engine.messenger.leaveGroup(g.uidHex); onDone(g.uidHex) } }
+                    }
                 }) { Text("Leave") }
             },
             dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Cancel") } },
