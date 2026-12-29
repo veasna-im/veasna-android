@@ -128,7 +128,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     val groupLoad by load(tick) { engine.messenger.groups().firstOrNull { it.uidHex == rootHex } }
     val group = groupLoad?.getOrNull()
     val messages by load(tick) { engine.messenger.messages(rootHex, 500u) }
-    var text by remember(rootHex) { mutableStateOf(engine.drafts[rootHex].orEmpty()) }
+    var text by remember(rootHex) { mutableStateOf(engine.drafts.now(rootHex)) }
     var replyTo by remember { mutableStateOf<MessageView?>(null) }
     var editing by remember { mutableStateOf<MessageView?>(null) }
     var menu by remember { mutableStateOf<MessageView?>(null) }
@@ -147,15 +147,14 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     }
     // Keep what is typed for when this chat opens again. While editing, the box holds an old message.
     LaunchedEffect(rootHex, text, editing) {
-        if (editing != null) return@LaunchedEffect
-        if (text.isBlank()) {
-            engine.drafts.remove(rootHex)
-        } else {
-            engine.drafts[rootHex] = text
-        }
+        if (editing == null) engine.drafts.keep(rootHex, text)
+    }
+    LaunchedEffect(rootHex) {
+        val kept = engine.drafts.load(rootHex)
+        if (editing == null && text.isEmpty()) text = kept
     }
     // Leaves editing, back to what was typed before it.
-    val stopEditing = { if (editing != null) { editing = null; text = engine.drafts[rootHex].orEmpty() } }
+    val stopEditing = { if (editing != null) { editing = null; text = engine.drafts.now(rootHex) } }
     val listState = rememberLazyListState()
     val c = contact?.getOrNull() ?: group?.asChat()
     val list = messages?.getOrNull().orEmpty()
