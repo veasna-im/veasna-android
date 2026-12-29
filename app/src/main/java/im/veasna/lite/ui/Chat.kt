@@ -1,7 +1,6 @@
 package im.veasna.lite.ui
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -46,6 +45,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Shortcut
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -88,7 +88,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import im.veasna.core.ContactView
 import im.veasna.core.GroupView
 import im.veasna.core.MessageView
@@ -104,7 +103,6 @@ import im.veasna.lite.data.rowsOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.semantics.Role
@@ -139,6 +137,17 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     var stickers by remember { mutableStateOf(false) }
     var packSheet by remember { mutableStateOf<Triple<String, String, List<String>>?>(null) }
     val place = rememberChatPlace(engine, rootHex, tick)
+    // Your own pins (PROTOCOL §7.4).
+    val pinsLoad by load(tick) { engine.messenger.pinnedMessages(rootHex) }
+    val pins = pinsLoad?.getOrNull().orEmpty()
+    val pin: (Long, Boolean) -> Unit = { id, on ->
+        scope.launch {
+            attempt({ error = it }) {
+                if (on) engine.messenger.pinMessage(rootHex, id) else engine.messenger.unpinMessage(rootHex, id)
+                again++
+            }
+        }
+    }
     val sendSticker: (StickerView) -> Unit = { st ->
         val reply = replyTo
         replyTo = null
@@ -246,6 +255,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).imePadding()) {
             if (c?.state == "requested_in") RequestCard(engine, c) {}
+            if (c?.state == "approved") PinBar(rootHex, pins, onGo = { id -> scope.launch { error = place.goTo(id) } }, onUnpin = { id -> pin(id, false) })
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(Modifier.fillMaxSize(), state = place.list, contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
                     // Always there, also when it's empty: a message's row is one further down (ChatPlace).
@@ -260,7 +270,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
                         ) else null
                         val color = if (place.flash == m.id) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
                         Box(Modifier.background(color, RoundedCornerShape(14.dp))) {
-                            Bubble(engine, rootHex, m, answered(page, m.replyToId), group, album, onChanged = { again++ },
+                            Bubble(engine, rootHex, m, answered(page, m.replyToId), group, album, pinned = pins.any { it.id == m.id }, onChanged = { again++ },
                                 onOpenPack = { st -> packSheet = Triple(st.src, st.pack, st.relays) }, place = run,
                                 onMember = { onMember(m.senderHex) },
                                 onQuote = { id -> scope.launch { error = place.goTo(id) } }) { menu = m }
@@ -404,6 +414,8 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
             if (!m.deleted) {
                 SheetItem(Icons.AutoMirrored.Filled.Reply, "Reply") { menu = null; stopEditing(); replyTo = m }
                 if (m.text.isNotBlank()) SheetItem(Icons.Filled.ContentCopy, "Copy text") { menu = null; clipboard.setText(AnnotatedString(m.text)) }
+                val pinned = pins.any { it.id == m.id }
+                SheetItem(Icons.Filled.PushPin, if (pinned) "Unpin" else "Pin") { menu = null; pin(m.id, !pinned) }
                 SheetItem(Icons.Filled.Shortcut, "Forward") { menu = null; forwarding = m }
                 val f = m.file
                 if (f != null && f.available) {
@@ -483,6 +495,7 @@ private fun Bubble(
     reply: MessageView?,
     group: GroupView?,
     album: List<MessageView>,
+    pinned: Boolean,
     onChanged: () -> Unit,
     onOpenPack: (StickerView) -> Unit,
     place: RunPlace? = null,
@@ -506,6 +519,7 @@ private fun Bubble(
                 if (group != null && place?.first == true) SenderLine(group, m, nameColor, onMember)
                 StickerMessage(engine, sticker, onOpenPack = { onOpenPack(sticker) }, onMenu = onMenu)
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (pinned) PinMark()
                     Text(timeOf(m.hlcMs), style = MaterialTheme.typography.labelSmall, color = t.text2)
                     if (m.outgoing) { Spacer(Modifier.width(4.dp)); StatusTick(m) }
                 }
@@ -571,6 +585,7 @@ private fun Bubble(
                     )
                 }
                 Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                    if (pinned) PinMark()
                     if (m.edited && !m.deleted) Text("edited · ", style = MaterialTheme.typography.labelSmall, color = t.text2)
                     Text(timeOf(m.hlcMs), style = MaterialTheme.typography.labelSmall, color = t.text2)
                     if (m.outgoing && !m.deleted) {
@@ -691,24 +706,6 @@ internal fun directNote(m: MessageView): String? {
         !m.outgoing && !f.available -> "This file comes straight from their device. A large file can take a while and may stop if either internet is slow or unstable. It carries on by itself while you're both online."
         else -> null
     }
-}
-
-/** Reads a picked file and sends it, a part at a time. */
-private suspend fun sendUri(engine: Engine, context: android.content.Context, rootHex: String, uri: Uri) {
-    withContext(Dispatchers.IO) { sendUriStreamed(engine, context, rootHex, uri) }
-}
-
-/** Opens a received file in another app, through a short-lived copy only that app may read. */
-private suspend fun shareFile(engine: Engine, context: android.content.Context, m: MessageView) {
-    val f = m.file ?: return
-    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-    dir.listFiles()?.forEach { it.delete() }
-    val safe = f.fileName.replace(Regex("[/\\\\:]"), "_").ifBlank { "file" }
-    val out = File(dir, safe)
-    withContext(Dispatchers.IO) { out.outputStream().use { engine.messenger.saveFileStream(m.id, StreamSink(it)) } }
-    val uri = FileProvider.getUriForFile(context, context.packageName + ".files", out)
-    val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, f.mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(view, f.fileName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 @Composable
