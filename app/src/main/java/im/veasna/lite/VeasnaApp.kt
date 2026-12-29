@@ -40,7 +40,7 @@ class VeasnaApp : Application() {
                 try { multicast?.release() } catch (_: Exception) {}
                 // Off screen: no timed beacons and a slower round, to save the battery. Messages
                 // pushed to the phone still arrive.
-                engine.launch { engine.messenger.setAppBackground(true) }
+                engine.launch { engine.drafts.save(); engine.messenger.setAppBackground(true) }
             }
         })
     }

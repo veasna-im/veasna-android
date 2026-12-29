@@ -53,6 +53,9 @@ class Engine(private val context: Context) {
     /** The chat on screen, so its messages don't also make a notification. */
     @Volatile var openChat: String? = null
 
+    /** Text typed in a chat but not sent, by chat. */
+    val drafts = Drafts(scope, { messenger.draft(it) }, { chat, text -> messenger.setDraft(chat, text) })
+
     /** The app is on screen. */
     @Volatile var foreground = false
 

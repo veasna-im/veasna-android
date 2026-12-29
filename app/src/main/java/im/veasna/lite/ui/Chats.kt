@@ -70,7 +70,7 @@ fun preview(m: MessageView?): String = when {
     m.voice != null -> (if (m.outgoing) "You sent " else "") + "a voice message"
     m.sticker != null -> (if (m.outgoing) "You sent " else "") + "a sticker " + m.text.trim()
     m.file != null -> (if (m.outgoing) "You sent " else "") + "a file: " + m.file!!.fileName
-    else -> (if (m.outgoing) "You: " else "") + m.text.replace('\n', ' ')
+    else -> (if (m.outgoing) "You: " else "") + oneLine(m.text)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -213,7 +213,7 @@ fun RemovedScreen(engine: Engine) {
             confirmButton = {
                 TextButton(onClick = {
                     asking = false
-                    scope.launch { attempt({ error = it }) { engine.messenger.eraseRemovedAccount(); engine.refreshStatus() } }
+                    scope.launch { attempt({ error = it }) { engine.messenger.eraseRemovedAccount(); engine.drafts.forget(); engine.refreshStatus() } }
                 }) { Text("Erase", color = LocalTokens.current.danger) }
             },
             dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
