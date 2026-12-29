@@ -39,7 +39,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -74,6 +73,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -149,6 +149,10 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     // Stickers (PROTOCOL §5.6): the panel, and a pack open in its sheet.
     var stickers by remember { mutableStateOf(false) }
     var packSheet by remember { mutableStateOf<Triple<String, String, List<String>>?>(null) }
+    // Polls (PROTOCOL §4.9): offered where the other side can show one.
+    var newPoll by rememberSaveable(rootHex) { mutableStateOf(false) }
+    val canPollLoad by load(rootHex, tick) { engine.messenger.canShowPolls(rootHex) }
+    val canPoll = canPollLoad?.getOrNull() == true
     val place = rememberChatPlace(engine, rootHex, tick, at) { error = it }
     // Everything that sends goes through here: in some groups the app asks about a device first.
     var waitsFor by remember { mutableStateOf("") }
@@ -331,7 +335,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
                         ) else null
                         val color = if (place.flash == m.id) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
                         Box(Modifier.background(color, RoundedCornerShape(14.dp))) {
-                            Bubble(engine, rootHex, m, answered(page, m.replyToId), group, album, pinned = pins.any { it.id == m.id }, onChanged = { again++ },
+                            Bubble(engine, rootHex, m, answered(page, m.replyToId), group, album, pinned = pins.any { it.id == m.id }, onChanged = { again++ }, sends = ::sends,
                                 onOpenPack = { st -> packSheet = Triple(st.src, st.pack, st.relays) }, place = run,
                                 onMember = { onMember(m.senderHex) },
                                 onQuote = { id -> scope.launch { error = place.goTo(id) } }) { menu = m }
@@ -403,9 +407,10 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
                     sendSticker(st)
                 }
                 Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
-                    IconButton(onClick = { pick.launch(arrayOf("*/*")) }, enabled = editing == null) {
-                        Icon(Icons.Filled.AttachFile, contentDescription = "Send a file")
-                    }
+                    AttachButton(enabled = editing == null, canPoll, onFile = { pick.launch(arrayOf("*/*")) }, onPoll = {
+                        // Asked before the form, not when it is filled in.
+                        sends("poll") { newPoll = true }
+                    })
                     IconButton(onClick = { stickers = true }, enabled = editing == null && c?.state == "approved") {
                         Text("🙂", fontSize = 22.sp, modifier = Modifier.semantics { contentDescription = "Stickers" })
                     }
@@ -445,6 +450,15 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
         StickerPackSheet(engine, s, p, r, onSend = if (c?.state == "approved") sendSticker else null, onDismiss = { packSheet = null })
     }
 
+    if (newPoll) PollForm(
+        send = { question, answers, several ->
+            engine.messenger.createPoll(rootHex, question, answers, several, replyTo?.id)
+            replyTo = null
+            scope.launch { error = place.toNewest(); again++ }
+        },
+        onDone = { newPoll = false },
+    )
+
     val m = menu
     if (m != null) {
         ModalBottomSheet(onDismissRequest = { menu = null }) {
@@ -471,7 +485,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
                         scope.launch { attempt({ error = it }) { shareFile(engine, context, m) } }
                     }
                 }
-                if (m.outgoing && m.file == null) SheetItem(Icons.Filled.Edit, "Edit") { menu = null; editing = m; replyTo = null; text = m.text }
+                if (m.outgoing && m.file == null && m.poll == null) SheetItem(Icons.Filled.Edit, "Edit") { menu = null; editing = m; replyTo = null; text = m.text }
                 if (m.outgoing) SheetItem(Icons.Filled.Delete, "Delete for everyone") { menu = null; confirmDelete = m }
             }
             Spacer(Modifier.size(24.dp))
@@ -543,6 +557,8 @@ private fun Bubble(
     album: List<MessageView>,
     pinned: Boolean,
     onChanged: () -> Unit,
+    /** Does something that sends to this chat, after the question about a device if there is one. */
+    sends: (key: String, name: String?, act: suspend () -> Unit) -> Unit,
     onOpenPack: (StickerView) -> Unit,
     place: RunPlace? = null,
     onMember: () -> Unit = {},
@@ -604,6 +620,7 @@ private fun Bubble(
                     )
                 }
                 val f = m.file
+                val poll = m.poll
                 val blocks = remember(m.text) { parseMarkdown(m.text) }
                 when {
                     m.deleted -> Text("Message deleted", style = MaterialTheme.typography.bodyMedium, color = t.text2)
@@ -611,6 +628,7 @@ private fun Bubble(
                         AlbumBody(engine, album)
                         if (m.text.isNotBlank()) RichText(blocks, onMenu, Modifier.padding(top = 6.dp))
                     }
+                    poll != null -> PollBody(engine, m.envId, poll, onMenu, onChanged, sends)
                     m.voice != null -> VoiceBody(engine, rootHex, m, onPlayed = onChanged)
                     f != null -> {
                         FileBody(engine, m)
@@ -778,6 +796,9 @@ private fun ForwardDialog(engine: Engine, m: MessageView, onDevices: (remove: St
                 }
             } else LazyColumn(Modifier.heightIn(max = 360.dp)) {
                 item(key = "trouble") { ErrorText(trouble) }
+                if (m.poll != null) item(key = "poll") {
+                    Text("Each chat gets a new poll without votes.", modifier = Modifier.padding(bottom = 8.dp))
+                }
                 items(contacts?.getOrNull().orEmpty(), key = { it.rootHex }) { c ->
                     Row(
                         Modifier.fillMaxWidth().clickable { if (c.rootHex in picked) picked.remove(c.rootHex) else picked.add(c.rootHex) },
