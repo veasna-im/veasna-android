@@ -82,8 +82,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
@@ -114,6 +116,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
 
 private val QUICK = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
+
+/** At most half of the height that is left. Unlike a weight it leaves no gap when it needs less. */
+private fun Modifier.atMostHalf() = layout { measurable, room ->
+    val max = if (room.hasBoundedHeight) room.maxHeight / 2 else room.maxHeight
+    val placed = measurable.measure(room.copy(minHeight = 0, maxHeight = max))
+    layout(placed.width, placed.height) { placed.place(0, 0) }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -149,10 +158,15 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
     val asked by first.state.collectAsStateWithLifecycle()
     // In the screen's scope: what was held goes out there, also when the next change comes meanwhile.
     LaunchedEffect(rootHex, tick) { scope.launch { runCatching { first.look(rootHex) } } }
+    val keyboard = LocalSoftwareKeyboardController.current
     // [name]: what it is called, when it can't be seen in the chat while it waits.
     fun sends(key: String, name: String? = null, act: suspend () -> Unit) {
         if (name != null) waitsFor = group?.title?.ifBlank { null } ?: "a group"
-        scope.launch { attempt({ error = it }) { first.before(rootHex, key, name) { attempt({ error = it }) { act() } } } }
+        scope.launch {
+            attempt({ error = it }) { first.before(rootHex, key, name) { attempt({ error = it }) { act() } } }
+            // The keyboard would hide the answers.
+            if (first.state.value.asking) keyboard?.hide()
+        }
     }
     // Your own pins (PROTOCOL §7.4).
     val pinsLoad by load(tick) { engine.messenger.pinnedMessages(rootHex) }
@@ -340,7 +354,7 @@ fun ChatScreen(engine: Engine, rootHex: String, onBack: () -> Unit, onPerson: (g
             ErrorText(error?.let { it })
             // It takes at most half of the room, and scrolls: the messages and the box stay in reach.
             if (group?.left != true && (asked.device != null || asked.closed || asked.left.isNotEmpty())) {
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                Column(Modifier.atMostHalf().verticalScroll(rememberScrollState())) {
                     FirstWritingCard(first, scope, onDevices = onDevices)
                 }
             }
