@@ -39,9 +39,46 @@ import im.veasna.lite.data.endInView
 import im.veasna.lite.data.newestShown
 import im.veasna.lite.data.rowsOf
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The line above the messages is always there, so a message's row is one further down. */
 private const val ROWS_ABOVE = 1
+
+/** The line below the messages is always there too. */
+private const val ROWS_BELOW = 1
+
+/** How long to wait until the list shows the message to go to. */
+private const val MOST_WAIT_MS = 5_000L
+
+/**
+ * The way to a message's row. A new page is known before the list has its rows, and until then the list
+ * cuts the place to what it has, or stays with a row it had before. So this waits for the rows, and goes
+ * again until the message is on the screen.
+ */
+internal class WayToRow {
+    enum class Step { WAIT, GO, THERE }
+
+    private var tries = 0
+
+    /**
+     * What to do after each drawing of the list. [rows]: the messages' rows in the page. [drawn]: all rows
+     * the list has. [height]: of the visible part. [inView]: the message's row is on the screen.
+     */
+    fun next(rows: Int, drawn: Int, height: Int, inView: Boolean): Step = when {
+        drawn != ROWS_ABOVE + rows + ROWS_BELOW || height <= 0 -> Step.WAIT
+        // One that was in view before still moves to its place. Not for ever, whatever the list does.
+        tries > 0 && (inView || tries >= MOST_TRIES) -> Step.THERE
+        else -> {
+            tries++
+            Step.GO
+        }
+    }
+
+    companion object {
+        const val MOST_TRIES = 20
+    }
+}
 
 /**
  * Whether the chat stays at its end. Only the person's own scrolling to older messages leaves it.
@@ -187,12 +224,31 @@ class ChatPlace(val pages: ChatPages, val list: LazyListState, near: Int, privat
     /** Shows the message to go to, a third down the screen, and highlights it. */
     suspend fun showTarget() {
         val id = target ?: return
-        val row = rowOf(pages.page, id)
-        if (row >= 0) {
-            list.scrollToItem(row + ROWS_ABOVE, -list.layoutInfo.viewportSize.height / 3)
-            flash = rowsOf(pages.page)[row].id
+        val way = WayToRow()
+        // Each drawing of the list, until the message is there or isn't in the chat any more. Not for
+        // ever: while there is a target the chat doesn't load more or follow the person.
+        withTimeoutOrNull(MOST_WAIT_MS) {
+            snapshotFlow { pages.page to list.layoutInfo }.first { (page, info) ->
+                val row = rowOf(page, id)
+                if (row < 0) return@first true
+                val rows = rowsOf(page)
+                val key = rows[row].id
+                val height = info.viewportSize.height
+                when (way.next(rows.size, info.totalItemsCount, height, info.visibleItemsInfo.any { it.key == key })) {
+                    WayToRow.Step.WAIT -> false
+                    WayToRow.Step.GO -> {
+                        list.requestScrollToItem(row + ROWS_ABOVE, -height / 3)
+                        false
+                    }
+                    WayToRow.Step.THERE -> {
+                        flash = key
+                        true
+                    }
+                }
+            }
         }
-        target = null
+        // Another one may have been asked for meanwhile.
+        if (target == id) target = null
     }
 
     suspend fun endFlash() {
@@ -281,7 +337,8 @@ private fun EndLine(text: String) {
 fun ToNewest(modifier: Modifier, onClick: () -> Unit) {
     ExtendedFloatingActionButton(
         onClick = onClick,
-        icon = { Icon(Icons.Filled.ArrowDownward, contentDescription = null) },
+        // This button hides its text from TalkBack, so the picture says it.
+        icon = { Icon(Icons.Filled.ArrowDownward, contentDescription = "Newest messages") },
         text = { Text("Newest messages") },
         modifier = modifier,
     )
